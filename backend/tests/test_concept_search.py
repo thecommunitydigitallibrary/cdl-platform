@@ -1,0 +1,96 @@
+"""Tests for the concept-match search service (app.ir.concept_search)."""
+
+import json
+
+import pytest
+
+from app.ir.concept_search import ConceptSearch, DataNotReady
+
+PROPOSALS = [
+    {"submission_id": "a", "title": "Topic Modeling of Course Reviews", "hashtags": ["lda"],
+     "description_clean": "We run LDA topic models over student course reviews.",
+     "submission_url": "https://textdata.org/a",
+     "tag_details": [{"tag": "topic-modeling", "score": 0.9}, {"tag": "dense-retrieval", "score": 0.01}]},
+    {"submission_id": "b", "title": "Query Expansion with RM3", "hashtags": ["relevance-feedback"],
+     "description_clean": "Pseudo relevance feedback expands queries; we compare against a topic baseline.",
+     "submission_url": "https://textdata.org/b",
+     "tag_details": [{"tag": "relevance-feedback", "score": 1.0}]},
+    {"submission_id": "c", "title": "Music Repertoire Search", "hashtags": ["music"],
+     "description_clean": "Find classical pieces from text descriptions.",
+     "submission_url": "https://textdata.org/c",
+     "tag_details": [{"tag": "semantic-search", "score": 0.5}]},
+    {"submission_id": "d", "title": "LDA Topic Tags for Proposals", "hashtags": ["lda", "topic-modeling"],
+     "description_clean": "Tag proposals with topics.",
+     "tag_details": [{"tag": "topic-modeling", "score": 0.8}]},
+]
+
+
+@pytest.fixture
+def service(tmp_path):
+    with (tmp_path / "proposals_tagged.jsonl").open("w") as f:
+        for row in PROPOSALS:
+            f.write(json.dumps(row) + "\n")
+    with (tmp_path / "proposal_related_resources.jsonl").open("w") as f:
+        f.write(json.dumps({"submission_id": "a", "related_resources": [
+            {"url": "https://example.com/lda", "title": "LDA explained", "score": 0.4}]}) + "\n")
+    return ConceptSearch(tmp_path, stopwords_path=tmp_path / "none.txt")
+
+
+def test_title_match_ranks_first_and_explains_the_match(service):
+    out = service.search("topic")
+    assert [r["submission_id"] for r in out["results"]][:2] in (["a", "d"], ["d", "a"])
+    first = out["results"][0]
+    assert "title" in first["matched_fields"]
+
+
+def test_results_carry_tags_and_resources(service):
+    top = {r["submission_id"]: r for r in service.search("topic reviews")["results"]}
+    assert top["a"]["concept_tags"] == ["topic-modeling"]          # 0.01 filler tag hidden
+    assert top["a"]["related_resources"][0]["title"] == "LDA explained"
+    assert top["a"]["url"] == "https://textdata.org/a"
+
+
+def test_tag_filter(service):
+    ids = [r["submission_id"] for r in service.search("topic", tag="relevance-feedback")["results"]]
+    assert ids == ["b"]
+
+
+def test_rm3_returns_expansion_terms(service):
+    out = service.search("topic", use_rm3=True)
+    assert out["results"]
+    assert isinstance(out["expansion_terms"], list)
+
+
+def test_empty_query(service):
+    assert service.search("   ")["results"] == []
+
+
+def test_similar_excludes_itself_and_finds_same_concept(service):
+    out = service.similar("a", k=2)
+    ids = [r["submission_id"] for r in out["results"]]
+    assert "a" not in ids and ids[0] == "d"
+
+
+def test_similar_unknown_id(service):
+    with pytest.raises(KeyError):
+        service.similar("zzz")
+
+
+def test_tag_counts(service):
+    assert service.tags()[0] == {"tag": "topic-modeling", "count": 2}
+
+
+def test_query_maps_to_concept_and_finds_tagged_proposal(service):
+    out = service.search("relevance feedback")
+    assert "relevance-feedback" in out["concepts"]
+    assert out["results"][0]["submission_id"] == "b"
+    assert "tags" in out["results"][0]["matched_fields"]
+
+
+def test_concepts_can_be_turned_off(service):
+    assert service.search("relevance feedback", use_concepts=False)["concepts"] == []
+
+
+def test_missing_data_raises(tmp_path):
+    with pytest.raises(DataNotReady):
+        ConceptSearch(tmp_path)
