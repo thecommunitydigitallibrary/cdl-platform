@@ -35,14 +35,9 @@ Fill in `relevance` for each row:
 - **1** relevant: the topic is a real part of the proposal
 - **0** not relevant: it only mentions the words, or is about something else
 
-Judge the proposal, not the ranking; you don't see which system returned it. Split by query:
-
-| Queries | Labeler |
-| --- | --- |
-| q01-q03 | Paul |
-| q04-q06 | Albert |
-| q07-q09 | Yongsang |
-| q10-q12 | Sang |
+Judge the proposal, not the ranking; you don't see which system returned it. Paul labeled all
+12 queries (162 pairs: 50 zeros, 41 ones, 71 twos), with a one-line reason per row in the
+`explanation` column.
 
 ## 4. Score
 
@@ -56,3 +51,29 @@ python3 scripts/evaluate_rm3.py eval --queries eval/queries.tsv --qrels data/eva
 It prints P@5, P@10, MAP and nDCG@10 for each system, averaged over the labeled queries, plus
 `unjudged@10`. If you change a system after pooling, re-run `pool` to a new file and label only the
 new rows, or unjudged results will count as non-relevant.
+
+## 5. Results
+
+| System | P@5 | P@10 | MAP | nDCG@10 |
+| --- | --- | --- | --- | --- |
+| BM25 (baseline) | 0.800 | 0.742 | 0.804 | 0.781 |
+| BM25+RM3 | 0.833 | 0.742 | 0.843 | 0.812 |
+| BM25F | 0.833 | 0.775 | 0.857 | 0.811 |
+| BM25F+C | 0.833 | 0.767 | 0.867 | 0.807 |
+| **BM25F+C+RM3** | **0.850** | **0.792** | **0.872** | **0.851** |
+
+Mean over 12 queries; every top-10 result was judged (unjudged@10 = 0).
+
+The full system beats the baseline on every metric, but with 12 queries the gaps are modest
+(+0.07 nDCG@10). The per-query results show where it comes from:
+
+- **Indirect wording gains the most.** "Rocchio query reformulation" goes from 0.34 to 0.60 nDCG@10
+  because concept matching links *Rocchio* to the relevance-feedback tag. "Retrieval augmented
+  generation with LLMs" goes from 0.54 to 0.83.
+- **Easy queries are already solved.** Resumes, product reviews, legal search and financial news
+  score near 1.0 with plain BM25, so there is little to gain.
+- **RM3 can drift.** On "query expansion" the full system drops from 0.74 to 0.60: expansion favors
+  generic search-engine proposals, such as a book recommender and a finance Q&A engine. Concept matching alone also hurt "recipe recommendation"
+  (0.96 to 0.80), though adding RM3 brought it back to 0.92.
+
+Limits: one labeler, a small query set, and the pool comes from these same five systems.
