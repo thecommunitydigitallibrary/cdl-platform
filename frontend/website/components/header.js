@@ -418,6 +418,10 @@ function Header(props) {
       value: "ownSubmissions",
     },
     {
+      label: "Concept Match",
+      value: "conceptMatch",
+    },
+    {
       label: "Make Submission",
       value: "indexSubmission",
     },
@@ -466,6 +470,8 @@ function Header(props) {
       Router.push("/community");
     } else if (option == "ownSubmissions") {
       Router.push("/search?own_submissions=True&community=all");
+    } else if (option == "conceptMatch") {
+      Router.push("/concept-match");
     } else if (option == "about") {
       Router.push("/about");
     } else if (option == "documentation") {

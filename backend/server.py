@@ -8,6 +8,7 @@ from app.views.users import users
 from app.views.communities import communities
 from app.views.search import search
 from app.views.submissions import submissions
+from app.views.concept_match import concept_match
 
 from app.db import get_db, get_redis
 
@@ -18,6 +19,7 @@ app.register_blueprint(users)
 app.register_blueprint(communities)
 app.register_blueprint(search)
 app.register_blueprint(submissions)
+app.register_blueprint(concept_match)
 
 
 parser = argparse.ArgumentParser()
