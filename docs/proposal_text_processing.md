@@ -7,6 +7,7 @@ This project maintains a canonical proposal export and adds a separate processed
 - `data/processed/proposals.jsonl` remains the primary exported proposal corpus from `scripts/export_proposals.py`.
 - `scripts/preprocess_proposals.py` reads that export and adds normalized token fields for text-based analysis.
 - The processed output provides a reusable tokenized text representation for analysis workflows.
+- Reviewed progress reports are merged into their canonical project record during export, so those reports do not become independent corpus documents. Pitches remain separate.
 
 ## Output files
 
@@ -22,6 +23,8 @@ Each record extends the canonical export record with the following fields:
 - `tokens`: list of lowercase tokens after normalization and stopword filtering.
 - `processed_text`: concatenated token string used for modeling and feature extraction.
 - `processed_token_count`: integer count of tokens in the record.
+
+Tokenization uses `project_text` when that field is present. Otherwise, it falls back to the existing `title` plus `description_clean` text. It does not tokenize `clean_text` or append hashtags/URLs from metadata. For merged records, `project_text` consists of the canonical title and cleaned description followed by each distinct cleaned progress-report body in timestamp order, except for report bodies explicitly marked as already represented in the canonical text.
 
 ## Example
 
@@ -69,4 +72,4 @@ Each record extends the canonical export record with the following fields:
 ## Notes
 
 - The tokenizer lowercases text and keeps words and simple hyphenated forms.
-- Tokenization is based on the title and cleaned description text, while hashtags remain available as metadata rather than being reinserted into the token stream.
+- Tokenization is based on `project_text` when available, otherwise the title and cleaned description. Hashtags and URLs are not appended from metadata, which remains available for retrieval and resource linking.
