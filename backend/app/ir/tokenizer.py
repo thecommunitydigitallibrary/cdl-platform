@@ -53,5 +53,9 @@ def tokenize(text: str, stopwords: Iterable[str] = (), stemmed: bool = False) ->
     """Lowercase, split into word tokens, drop stopwords, and optionally stem."""
     if not isinstance(stopwords, (set, frozenset)):
         stopwords = frozenset(stopwords)
-    tokens = [t for t in TOKEN_RE.findall((text or "").lower()) if t not in stopwords]
+    tokens = [
+        t
+        for t in TOKEN_RE.findall((text or "").lower())
+        if not t.isdigit() and t not in stopwords
+    ]
     return [stem(t) for t in tokens] if stemmed else tokens

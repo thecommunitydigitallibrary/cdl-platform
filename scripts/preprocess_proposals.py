@@ -32,6 +32,8 @@ def normalize_tokens(text: str, stopwords: set[str]) -> list[str]:
     lower = (text or "").lower()
     tokens = []
     for token in TOKEN_RE.findall(lower):
+        if token.isdigit():
+            continue
         if token in stopwords:
             continue
         if token in {"-", "--"}:
@@ -42,9 +44,13 @@ def normalize_tokens(text: str, stopwords: set[str]) -> list[str]:
 
 def build_processed_record(record: dict, stopwords: set[str]) -> dict:
     """Create a processed representation for one proposal record."""
-    title = (record.get("title") or "").strip()
-    description = (record.get("description_clean") or "").strip()
-    text = " ".join(part for part in [title, description] if part)
+    project_text = record.get("project_text")
+    if project_text is not None:
+        text = str(project_text).strip()
+    else:
+        title = (record.get("title") or "").strip()
+        description = (record.get("description_clean") or "").strip()
+        text = " ".join(part for part in [title, description] if part)
     tokens = normalize_tokens(text, stopwords)
     processed = dict(record)
     processed["tokens"] = tokens

@@ -18,6 +18,52 @@ from urllib.parse import urlparse
 URL_RE = re.compile(r"https?://[^\s)\]>\}\"']+|www\.[^\s)\]>\}\"']+")
 HASHTAG_RE = re.compile(r"#([A-Za-z0-9_-]+)")
 
+PROPOSAL_REPORTS = {
+    "6acad4d0a8567d79c2f71089": ("6b13adad05a9aea9650a7bee",),
+    "6acc355da8567d79c2f72a69": ("6b08a20105a9aea9650a6a25",),
+    "6acc400da8567d79c2f72e85": ("6b04969c05a9aea9650a6639",),
+    "6acc3b12a8567d79c2f72c7f": ("6b0456a705a9aea9650a657e",),
+    "6acc71cba8567d79c2f73b8e": (
+        "6b03d38705a9aea9650a642c",
+        "6b03d06205a9aea9650a62f1",
+    ),
+    "6ac878e0a8567d79c2f6f7e1": ("6b03d27d05a9aea9650a63b1",),
+    "6acc0f07a8567d79c2f721de": ("6b03cb5b05a9aea9650a6216",),
+    "6acc4d0ea8567d79c2f7336a": ("6b03ca3305a9aea9650a61e5",),
+    "6ac84b48a8567d79c2f6f696": ("6b03c43b05a9aea9650a6135",),
+    "6acc5627a8567d79c2f73709": ("6b03c1a805a9aea9650a60a8",),
+    "6acc44a0a8567d79c2f73001": ("6b03affc05a9aea9650a5de4",),
+    "6acc5fc7a8567d79c2f739b1": ("6b03a96f05a9aea9650a5cde",),
+    "6acbea27a8567d79c2f71d8a": ("6b03a2de05a9aea9650a5b84",),
+    "6acc6370a8567d79c2f73a1a": ("6b03995105a9aea9650a5a1e",),
+    "6acafdf1a8567d79c2f71342": ("6b038f5305a9aea9650a5910",),
+    "6acc548ea8567d79c2f73693": ("6b03697605a9aea9650a5355",),
+    "6acab90ca8567d79c2f70f04": ("6b03569505a9aea9650a50e1",),
+    "6acc5139a8567d79c2f734f7": ("6b02149e05a9aea9650a42b1",),
+    "6ac2fc1ca8567d79c2f6d8a3": ("6b0482b105a9aea9650a65e8",),
+}
+DUPLICATE_REPORTS = {"6b03d06205a9aea9650a62f1": "6b03d38705a9aea9650a642c"}
+DUPLICATE_PROPOSALS = {"6acc548ea8567d79c2f73693": ("6acc58afa8567d79c2f737fd",)}
+AMBIGUOUS_SUBMISSION_IDS = frozenset({"6b132f5805a9aea9650a79bf"})
+REPORT_TEXT_ALREADY_IN_CANONICAL = frozenset({"6b0482b105a9aea9650a65e8"})
+
+PROGRESS_REPORT_FIELDS = (
+    "submission_id",
+    "title",
+    "time",
+    "description_raw",
+    "description_clean",
+    "submission_url",
+    "source_url",
+    "internal_urls",
+    "external_urls",
+    "external_domains",
+    "hashtags",
+    "type",
+    "community_id",
+    "source",
+)
+
 
 def normalize_whitespace(text: str) -> str:
     """Normalize whitespace in text.
@@ -164,6 +210,176 @@ def normalize_submission(raw: dict, community_id: str = "") -> dict:
     }
 
 
+def _report_sort_key(report: dict) -> tuple[int, float | str, str]:
+    time_value = report.get("time")
+    submission_id = str(report.get("submission_id") or "")
+    try:
+        return (0, float(time_value), submission_id)
+    except (TypeError, ValueError):
+        return (1, str(time_value or ""), submission_id)
+
+
+def build_project_text(canonical: dict, reports: list[dict]) -> str:
+    """Combine canonical project text with distinct report bodies not already represented."""
+    parts = [
+        (canonical.get("title") or "").strip(),
+        (canonical.get("description_clean") or "").strip(),
+    ]
+    report_ids = {report.get("submission_id") for report in reports}
+    seen_bodies: set[str] = set()
+
+    for report in sorted(reports, key=_report_sort_key):
+        report_id = str(report.get("submission_id") or "")
+        if report_id in REPORT_TEXT_ALREADY_IN_CANONICAL:
+            continue
+        duplicate_of = DUPLICATE_REPORTS.get(report_id)
+        if duplicate_of and duplicate_of in report_ids:
+            continue
+        body = (report.get("description_clean") or "").strip()
+        if body and body not in seen_bodies:
+            parts.append(body)
+            seen_bodies.add(body)
+
+    return normalize_whitespace(" ".join(part for part in parts if part))
+
+
+def _progress_report_metadata(report: dict) -> dict:
+    metadata = {field: report.get(field) for field in PROGRESS_REPORT_FIELDS}
+    report_id = str(report.get("submission_id") or "")
+    duplicate_of = DUPLICATE_REPORTS.get(report_id)
+    if duplicate_of:
+        metadata["duplicate_of"] = duplicate_of
+    if report_id in REPORT_TEXT_ALREADY_IN_CANONICAL:
+        metadata["text_already_in_canonical"] = True
+    return metadata
+
+
+def merge_progress_reports(records: list[dict]) -> tuple[list[dict], dict]:
+    """Merge only reviewed report IDs into their canonical project records."""
+    records_by_id = {str(record.get("submission_id") or ""): record for record in records}
+    reports_by_project: dict[str, list[dict]] = {}
+    unmatched_report_ids: set[str] = set()
+    missing_report_ids = {
+        report_id
+        for canonical_id, report_ids in PROPOSAL_REPORTS.items()
+        if canonical_id in records_by_id
+        for report_id in report_ids
+        if report_id not in records_by_id
+    }
+
+    for canonical_id, report_ids in PROPOSAL_REPORTS.items():
+        present_reports = [
+            records_by_id[report_id]
+            for report_id in report_ids
+            if report_id in records_by_id
+        ]
+        if canonical_id not in records_by_id:
+            unmatched_report_ids.update(report["submission_id"] for report in present_reports)
+        elif present_reports:
+            reports_by_project[canonical_id] = present_reports
+
+    duplicate_ids_by_project = {
+        canonical_id: [
+            duplicate_id
+            for duplicate_id in duplicate_ids
+            if duplicate_id in records_by_id
+        ]
+        for canonical_id, duplicate_ids in DUPLICATE_PROPOSALS.items()
+        if canonical_id in records_by_id
+    }
+    missing_duplicate_submission_ids = sorted({
+        duplicate_id
+        for canonical_id, duplicate_ids in DUPLICATE_PROPOSALS.items()
+        if canonical_id in records_by_id
+        for duplicate_id in duplicate_ids
+        if duplicate_id not in records_by_id
+    })
+
+    removed_ids = {
+        report["submission_id"]
+        for reports in reports_by_project.values()
+        for report in reports
+    }
+    removed_ids.update(
+        duplicate_id
+        for duplicate_ids in duplicate_ids_by_project.values()
+        for duplicate_id in duplicate_ids
+    )
+    merged_records = []
+
+    for record in records:
+        submission_id = str(record.get("submission_id") or "")
+        if submission_id in removed_ids:
+            continue
+
+        reports = reports_by_project.get(submission_id)
+        duplicate_ids = duplicate_ids_by_project.get(submission_id)
+        if not reports and not duplicate_ids:
+            merged_records.append(record)
+            continue
+
+        merged_record = dict(record)
+        if reports:
+            ordered_reports = sorted(reports, key=_report_sort_key)
+            merged_record["source_submission_ids"] = [
+                submission_id,
+                *(report["submission_id"] for report in ordered_reports),
+            ]
+            merged_record["progress_reports"] = [
+                _progress_report_metadata(report) for report in ordered_reports
+            ]
+            merged_record["project_text"] = build_project_text(record, ordered_reports)
+            for field in ("hashtags", "internal_urls", "external_urls", "external_domains"):
+                merged_record[field] = sorted({
+                    value
+                    for source in [record, *ordered_reports]
+                    for value in source.get(field, [])
+                })
+            merged_record["raw_text_for_indexing"] = normalize_whitespace(" ".join([
+                merged_record["project_text"],
+                *merged_record["internal_urls"],
+                *merged_record["external_urls"],
+            ]))
+
+        if duplicate_ids:
+            merged_record["duplicate_submission_ids"] = sorted(duplicate_ids)
+
+        merged_records.append(merged_record)
+
+    ambiguous_records = [
+        {"submission_id": record["submission_id"], "title": record["title"]}
+        for record in records
+        if record.get("submission_id") in AMBIGUOUS_SUBMISSION_IDS
+    ]
+    duplicate_report_rows = sum(
+        1
+        for reports in reports_by_project.values()
+        for report in reports
+        if report.get("submission_id") in DUPLICATE_REPORTS
+    )
+    duplicate_submission_rows = sum(len(ids) for ids in duplicate_ids_by_project.values())
+    stats = {
+        "matched_report_rows": sum(len(reports) for reports in reports_by_project.values()),
+        "merged_project_rows": len(reports_by_project),
+        "duplicate_report_rows": duplicate_report_rows,
+        "duplicate_submission_rows": duplicate_submission_rows,
+        "duplicate_rows": duplicate_report_rows + duplicate_submission_rows,
+        "report_text_already_in_canonical_rows": sum(
+            1
+            for reports in reports_by_project.values()
+            for report in reports
+            if report.get("submission_id") in REPORT_TEXT_ALREADY_IN_CANONICAL
+        ),
+        "unmatched_report_rows": len(unmatched_report_ids),
+        "ambiguous_rows": len(ambiguous_records),
+        "missing_report_ids": sorted(missing_report_ids),
+        "unmatched_report_ids": sorted(unmatched_report_ids),
+        "missing_duplicate_submission_ids": missing_duplicate_submission_ids,
+        "ambiguous_records": ambiguous_records,
+    }
+    return merged_records, stats
+
+
 def export_jsonl(input_path: Path, output_path: Path) -> dict:
     """Export the raw snapshot into a normalized JSONL dataset.
 
@@ -176,19 +392,22 @@ def export_jsonl(input_path: Path, output_path: Path) -> dict:
     community_id = payload.get("community_id", "") if isinstance(payload, dict) else ""
     rows = payload.get("data", []) if isinstance(payload, dict) else payload
     normalized = [normalize_submission(row, community_id=community_id) for row in rows]
+    merged, merge_stats = merge_progress_reports(normalized)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as f:
-        for row in normalized:
+        for row in merged:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     stats = {
         "total_rows": len(rows),
-        "exported_rows": len(normalized),
-        "rows_with_description": sum(1 for row in normalized if (row["description_raw"] or row["description_clean"])),
-        "rows_with_external_urls": sum(1 for row in normalized if row["external_urls"]),
-        "rows_with_hashtags": sum(1 for row in normalized if row["hashtags"]),
-        "rows_with_source_url": sum(1 for row in normalized if row["source_url"]),
+        "exported_rows": len(merged),
+        "rows_removed": len(normalized) - len(merged),
+        "rows_with_description": sum(1 for row in merged if (row["description_raw"] or row["description_clean"])),
+        "rows_with_external_urls": sum(1 for row in merged if row["external_urls"]),
+        "rows_with_hashtags": sum(1 for row in merged if row["hashtags"]),
+        "rows_with_source_url": sum(1 for row in merged if row["source_url"]),
+        **merge_stats,
     }
     return stats
 
