@@ -77,3 +77,39 @@ The full system beats the baseline on every metric, but with 12 queries the gaps
   (0.96 to 0.80), though adding RM3 brought it back to 0.92.
 
 Limits: one labeler, a small query set, and the pool comes from these same five systems.
+
+## 6. Concept tags and resource links
+
+The proposal also promises manual judgments for the concept tags and the resource links.
+`scripts/evaluate_tags_links.py` samples what the app shows (a fixed random sample, seed 410):
+
+```bash
+python3 scripts/evaluate_tags_links.py sheets   # data/eval/tags_sheet.tsv, data/eval/links_sheet.tsv
+python3 scripts/evaluate_tags_links.py score
+```
+
+- **Tags:** every shown tag (score at least 0.1) of 20 random tagged proposals, about 68 rows.
+  Label `correct` 1 if the tag describes the proposal, 0 if not. Reports precision overall and per tag.
+- **Links:** 40 random (proposal, resource) pairs from each proposal's top 3 links. Label 1 if the
+  resource would help someone working on that proposal, 0 if not. Reports precision, precision@1
+  and precision by link score.
+
+### Results
+
+68 tag rows and 40 link rows, each labeled 1 or 0 with a one-line reason.
+
+| | n | Precision |
+| --- | --- | --- |
+| Concept tags (all shown) | 68 | **0.43** |
+| Resource links (top 3 per proposal) | 40 | **0.68** |
+| Resource links, top link only (P@1) | 19 | **0.74** |
+
+**Tags are too generous.** A tag needs only one anchor word, so common words trigger it:
+precision is 0.34 with one matched keyword, 0.44 with two and 0.59 with three or more. The broad
+tags do worst (evaluation-metrics 0/5, query-expansion 0/5, code-search 0/4, bm25 2/8), while
+specific ones are usually right (question-answering, resume-matching, education, rag). Requiring two
+anchor words, or a tag score of at least 2.0 (precision 0.61), is the obvious fix.
+
+**Links are mostly useful, and the score is a good signal.** Precision is 0.79 for links scoring at
+least 0.20 and 0.53 below 0.15, so raising the minimum link score from 0.10 to 0.15 would drop most
+bad links (0.76 precision on the 25 links that remain).
