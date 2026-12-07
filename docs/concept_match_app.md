@@ -4,8 +4,9 @@ The **Concept Match** page (`/concept-match`, linked in the header) searches the
 with the team's IR pipeline and shows, for each result:
 
 - the **field-weighted BM25 (BM25F)** score and which fields the query matched (title, hashtag, concept tag, description)
-- its **LDA concept tags** (tags scoring under 0.1 are hidden); click a tag to filter by it
-- **related resources** from resource linking
+- its **concept tags** (only those with at least two anchor words or the author's hashtag, score 1.5+);
+  click a tag to filter by it. Ranking uses every tag above 0.1; see docs/evaluation.md
+- **related resources** from resource linking (cosine score 0.15 or higher)
 - a **Similar proposals** button that finds proposals covering the same concepts
 
 Two switches control the query. **Match CS410 concepts** (on by default) maps the query to concept

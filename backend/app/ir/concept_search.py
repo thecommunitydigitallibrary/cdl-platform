@@ -24,7 +24,7 @@ import threading
 import time
 
 from app.ir.bm25f import BM25FIndex, proposal_fields
-from app.ir.concepts import query_concepts, record_concepts
+from app.ir.concepts import display_concepts, query_concepts
 from app.ir import live_corpus
 from app.ir.rm3 import RM3Config, rm3_search
 from app.ir.tokenizer import load_stopwords, tokenize
@@ -33,6 +33,9 @@ from app.ir.tokenizer import load_stopwords, tokenize
 TEMPLATE_TERMS = frozenset({"fa2026", "techreview", "tech", "review", "pitch", "project", "proposal",
                             "progress", "report", "cs410", "submission"})
 SNIPPET_CHARS = 280
+# Related resources below this cosine score are mostly off-topic: in the link judgments, precision is
+# 0.53 for scores under 0.15 and 0.76 for the rest (docs/evaluation.md).
+MIN_LINK_SCORE = 0.15
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
@@ -50,7 +53,9 @@ def load_resources(data_dir: Path) -> Dict[str, List[dict]]:
     links = Path(data_dir) / "proposal_related_resources.jsonl"
     if not links.exists():
         return {}
-    return {row["submission_id"]: row.get("related_resources") or [] for row in _read_jsonl(links)}
+    return {row["submission_id"]: [r for r in row.get("related_resources") or []
+                                   if r.get("score", 1.0) >= MIN_LINK_SCORE]
+            for row in _read_jsonl(links)}
 
 
 def load_enrichment(data_dir: Optional[Path] = None) -> "live_corpus.OfflineEnrichment":
@@ -111,7 +116,7 @@ class ConceptSearch:
             "score": round(score, 3),
             "url": record.get("submission_url") or "",
             "hashtags": record.get("hashtags") or [],
-            "concept_tags": record_concepts(record),
+            "concept_tags": display_concepts(record),
             "related_resources": self.resources.get(doc_id, [])[:3],
             "matched_fields": self.index.matched_fields(doc_id, terms),
         }
@@ -138,7 +143,7 @@ class ConceptSearch:
         else:
             ranked = self.index.search(query_terms, k=depth)
         if tag:
-            ranked = [(d, s) for d, s in ranked if tag in record_concepts(self.records[d])][:k]
+            ranked = [(d, s) for d, s in ranked if tag in display_concepts(self.records[d])][:k]
         match_terms = query_terms + [e["term"] for e in expansion]
         return {
             "query": query,
@@ -159,7 +164,7 @@ class ConceptSearch:
             query[term] = query.get(term, 0.0) + 2.0
         for term in fields["hashtags"]:
             query[term] = query.get(term, 0.0) + 1.0
-        for tag in record_concepts(record):
+        for tag in display_concepts(record):
             query[tag] = query.get(tag, 0.0) + 1.0
         ranked = [(d, s) for d, s in self.index.search(query, k=k + 1) if d != submission_id][:k]
         terms = list(query)
@@ -169,7 +174,7 @@ class ConceptSearch:
     def tags(self) -> List[dict]:
         counts: Dict[str, int] = {}
         for record in self.records.values():
-            for tag in record_concepts(record):
+            for tag in display_concepts(record):
                 counts[tag] = counts.get(tag, 0) + 1
         return [{"tag": t, "count": c} for t, c in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
