@@ -30,6 +30,7 @@ def main() -> None:
     parser.add_argument("--min-df", type=int, default=3, help="Minimum document frequency")
     parser.add_argument("--rm-top", type=int, default=5, help="Number of top words to prune")
     parser.add_argument("--top-k-tags", type=int, default=5, help="Number of concept tags to infer per proposal")
+    parser.add_argument("--min-score", type=float, default=0.1, help="Minimum tag score threshold to keep inferred tags")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
 
     args = parser.parse_args()
@@ -102,11 +103,11 @@ def main() -> None:
     print(f"\nSaved tomotopy model to {model_path}")
 
     # 4. Infer tags for dataset proposals
-    print(f"Inferring top-{args.top_k_tags} CS410 concept tags for dataset...")
+    print(f"Inferring top-{args.top_k_tags} CS410 concept tags (min_score={args.min_score}) for dataset...")
     tagger = CS410ConceptTagger(model=model)
     tagged_records = []
     for r in records:
-        tagged_records.append(tagger.tag_proposal_record(r, top_k=args.top_k_tags))
+        tagged_records.append(tagger.tag_proposal_record(r, top_k=args.top_k_tags, min_score=args.min_score))
 
     tagged_path = Path(args.output_tagged)
     tagged_path.parent.mkdir(parents=True, exist_ok=True)
