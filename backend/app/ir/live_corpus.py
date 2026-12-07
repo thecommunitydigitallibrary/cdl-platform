@@ -156,11 +156,29 @@ class OfflineEnrichment:
         resources = resources or {}
         self.by_id: Dict[str, Tuple[list, list]] = {}
         self.by_key: Dict[str, Tuple[list, list]] = {}
+        # Which submissions the exporter folded into a project: progress reports (by id and by
+        # content, since a local copy of TextData has new ids) and duplicate proposals (by id).
+        self.report_parent_by_id: Dict[str, str] = {}
+        self.report_parent_by_key: Dict[str, str] = {}
+        self.report_flags: Dict[str, dict] = {}
+        self.duplicate_parent_by_id: Dict[str, str] = {}
         for record in tagged:
             sid = record.get("submission_id")
             value = (record.get("tag_details") or [], resources.get(sid, []))
+            key = content_key(record.get("title") or "", record.get("description_clean") or "")
             self.by_id[sid] = value
-            self.by_key[content_key(record.get("title") or "", record.get("description_clean") or "")] = value
+            self.by_key[key] = value
+            for report in record.get("progress_reports") or []:
+                rid = str(report.get("submission_id") or "")
+                rkey = content_key(report.get("title") or "", report.get("description_clean") or "")
+                flags = {name: report[name] for name in ("duplicate_of", "text_already_in_canonical") if report.get(name)}
+                self.report_parent_by_key[rkey] = key
+                self.report_flags[rkey] = flags
+                if rid:
+                    self.report_parent_by_id[rid] = sid
+                    self.report_flags[rid] = flags
+            for did in record.get("duplicate_submission_ids") or []:
+                self.duplicate_parent_by_id[str(did)] = sid
 
     def lookup(self, record: Mapping) -> Optional[Tuple[list, list]]:
         hit = self.by_id.get(record["submission_id"])
@@ -187,7 +205,50 @@ def build_records(docs: Iterable[Mapping], enrichment: OfflineEnrichment,
         if hit and hit[1]:
             resources[record["submission_id"]] = hit[1]
         records[record["submission_id"]] = record
+    consolidate(records, resources, enrichment)
     return records, resources
+
+
+def _time_key(record: Mapping):
+    try:
+        return (0, float(record.get("time")), record["submission_id"])
+    except (TypeError, ValueError):
+        return (1, 0.0, record["submission_id"])
+
+
+def consolidate(records: Dict[str, dict], resources: Dict[str, list], enrichment: OfflineEnrichment) -> None:
+    """Fold progress reports and duplicate proposals into their project, as the exporter does.
+
+    Works from the exporter's reviewed mapping (carried in proposals_tagged.jsonl), so live search
+    indexes the same project documents as the offline evaluation. A report whose proposal is not
+    live (deleted, or not shared to the community) stays a document of its own, and a report
+    submitted after the last export is not merged until the mapping knows about it.
+    """
+    by_key = {content_key(r["title"], r["description_clean"]): sid for sid, r in records.items()}
+    for sid in sorted(records, key=lambda s: _time_key(records[s])):
+        record = records.get(sid)
+        if record is None:
+            continue
+        key = content_key(record["title"], record["description_clean"])
+        parent_id = enrichment.report_parent_by_id.get(sid)
+        if parent_id not in records:
+            parent_id = by_key.get(enrichment.report_parent_by_key.get(key, ""))
+        if parent_id and parent_id != sid and parent_id in records:
+            parent = records[parent_id]
+            flags = enrichment.report_flags.get(sid) or enrichment.report_flags.get(key) or {}
+            report = {name: record.get(name) for name in
+                      ("submission_id", "title", "time", "description_clean", "submission_url", "source_url")}
+            report.update(flags)
+            parent.setdefault("progress_reports", []).append(report)
+            parent.setdefault("source_submission_ids", [parent_id]).append(sid)
+            parent["hashtags"] = sorted(set(parent.get("hashtags") or []) | set(record.get("hashtags") or []))
+        else:
+            parent_id = enrichment.duplicate_parent_by_id.get(sid)
+            if not parent_id or parent_id == sid or parent_id not in records:
+                continue
+            records[parent_id].setdefault("duplicate_submission_ids", []).append(sid)
+        del records[sid]
+        resources.pop(sid, None)
 
 
 def _shared_to(communities, community_id: str) -> bool:
@@ -222,5 +283,5 @@ def fingerprint(docs: Iterable[Mapping]) -> str:
     return h.hexdigest()
 
 
-__all__ = ["OfflineEnrichment", "build_records", "fetch_submissions", "fingerprint", "tag_submission",
+__all__ = ["OfflineEnrichment", "build_records", "consolidate", "fetch_submissions", "fingerprint", "tag_submission",
            "keyword_tag_details", "resolve_community_id", "submission_to_record"]
