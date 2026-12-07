@@ -70,4 +70,5 @@ def concept_tags(current_user):
     service, error = _service()
     if error:
         return error
-    return response.success({"tags": service.tags(), "proposals": len(service.records)}, Status.OK)
+    return response.success({"tags": service.tags(), "proposals": len(service.records),
+                             "source": service.source}, Status.OK)
