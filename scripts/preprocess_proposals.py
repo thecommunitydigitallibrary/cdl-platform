@@ -32,6 +32,8 @@ def normalize_tokens(text: str, stopwords: set[str]) -> list[str]:
     lower = (text or "").lower()
     tokens = []
     for token in TOKEN_RE.findall(lower):
+        if token.isdigit():
+            continue
         if token in stopwords:
             continue
         if token in {"-", "--"}:

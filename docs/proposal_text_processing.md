@@ -72,4 +72,6 @@ Tokenization uses `project_text` when that field is present. Otherwise, it falls
 ## Notes
 
 - The tokenizer lowercases text and keeps words and simple hyphenated forms.
+- Both corpus preprocessing and runtime query tokenization discard numeric-only tokens while retaining mixed alphanumeric tokens such as `gpt4` and `tf-idf`.
+- The shared stopword list removes the template terms `review`, `tech`, `fa2026`, `pitch`, and `report`; `proposal` and `progress` were already present.
 - Tokenization is based on `project_text` when available, otherwise the title and cleaned description. Hashtags and URLs are not appended from metadata, which remains available for retrieval and resource linking.

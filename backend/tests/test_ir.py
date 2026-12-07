@@ -4,6 +4,7 @@ Run with:  pytest backend/tests/test_ir.py
 """
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +12,10 @@ from app.ir.bm25 import BM25Index
 from app.ir.metrics import average_precision, ndcg_at_k, precision_at_k
 from app.ir.rm3 import RM3Config, expand_query, relevance_model, rm3_search
 from app.ir.tokenizer import load_stopwords, tokenize
+from scripts.preprocess_proposals import (
+    load_stopwords as load_corpus_stopwords,
+    normalize_tokens,
+)
 
 # "rocchio" and "feedback" never share a query term with d3, but d1 and d2 tie
 # them together, which is the vocabulary-mismatch case RM3 is meant to fix.
@@ -45,6 +50,41 @@ def test_tokenize_handles_empty_input():
 
 def test_default_stopwords_load():
     assert "the" in load_stopwords()
+
+
+def test_numeric_only_tokens_are_dropped_by_both_tokenizers():
+    text = "2026 123 0 bm25 gpt4 tf-idf"
+    expected = ["bm25", "gpt4", "tf-idf"]
+
+    assert normalize_tokens(text, set()) == expected
+    assert tokenize(text) == expected
+
+
+def test_shared_template_stopwords_keep_corpus_and_query_tokenizers_in_sync():
+    stopwords_path = Path(__file__).resolve().parents[1] / "stopwords.txt"
+    corpus_stopwords = load_corpus_stopwords(stopwords_path)
+    query_stopwords = load_stopwords(stopwords_path)
+    template_stopwords = {
+        "proposal",
+        "progress",
+        "review",
+        "tech",
+        "fa2026",
+        "pitch",
+        "report",
+    }
+
+    assert corpus_stopwords == set(query_stopwords)
+    entries = stopwords_path.read_text(encoding="utf-8").splitlines()
+    assert all(entries.count(word) == 1 for word in template_stopwords)
+
+    text = (
+        "2026 123 0 bm25 gpt4 tf-idf proposal progress review tech "
+        "fa2026 pitch report search retrieval data project"
+    )
+    expected = ["bm25", "gpt4", "tf-idf", "search", "retrieval", "data", "project"]
+    assert normalize_tokens(text, corpus_stopwords) == expected
+    assert tokenize(text, query_stopwords) == expected
 
 
 # --- BM25 --------------------------------------------------------------------
