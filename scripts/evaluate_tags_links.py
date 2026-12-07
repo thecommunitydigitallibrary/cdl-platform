@@ -31,7 +31,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
-from app.ir.concepts import record_concepts  # noqa: E402
+from app.ir.concepts import DISPLAY_TAG_SCORE, record_concepts  # noqa: E402
+from app.ir.concept_search import MIN_LINK_SCORE  # noqa: E402
 
 PROCESSED = REPO_ROOT / "data" / "processed"
 EVAL_DIR = REPO_ROOT / "data" / "eval"
@@ -122,6 +123,14 @@ def precision(rows):
     return sum(int(r["correct"]) for r in rows) / len(rows) if rows else float("nan")
 
 
+def tag_scores(path):
+    """(doc_id, tag) -> the tagger's score, to see which judged tags the app still shows."""
+    if not Path(path).exists():
+        return {}
+    return {(r["submission_id"], d["tag"]): d.get("score", 0)
+            for r in read_jsonl(path) for d in r.get("tag_details") or []}
+
+
 def command_score(args):
     missing = 0
     rows, labeled = read_labels(args.tags_sheet)
@@ -133,6 +142,11 @@ def command_score(args):
         by_tag = defaultdict(list)
         for r in labeled:
             by_tag[r["tag"]].append(r)
+        scores = tag_scores(args.tags)
+        shown = [r for r in labeled if scores.get((r["doc_id"], r["tag"]), 0) >= DISPLAY_TAG_SCORE]
+        if scores:
+            print("  shown in the app now (score >= %.1f): %.3f  (%d / %d)" % (
+                DISPLAY_TAG_SCORE, precision(shown), sum(int(r["correct"]) for r in shown), len(shown)))
         print("  %-24s %5s %9s" % ("tag", "n", "precision"))
         for tag, group in sorted(by_tag.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             print("  %-24s %5d %9.2f" % (tag, len(group), precision(group)))
@@ -145,6 +159,9 @@ def command_score(args):
         print("  precision: %.3f  (%d / %d links relevant)" % (
             precision(labeled), sum(int(r["correct"]) for r in labeled), len(labeled)))
         print("  precision@1 (each proposal's top link): %.3f  (n = %d)" % (precision(top), len(top)))
+        kept = [r for r in labeled if r["link_score"] and float(r["link_score"]) >= MIN_LINK_SCORE]
+        print("  shown in the app now (score >= %.2f): %.3f  (%d / %d)" % (
+            MIN_LINK_SCORE, precision(kept), sum(int(r["correct"]) for r in kept), len(kept)))
         bands = [("score >= 0.20", lambda s: s >= 0.20), ("0.15 - 0.20", lambda s: 0.15 <= s < 0.20),
                  ("0.10 - 0.15", lambda s: s < 0.15)]
         for name, test in bands:
@@ -168,6 +185,7 @@ def main():
     sheets.add_argument("--seed", type=int, default=410)
     sheets.add_argument("--force", action="store_true")
     score = sub.add_parser("score", help="Score the labeled sheets")
+    score.add_argument("--tags", default=str(PROCESSED / "proposals_tagged.jsonl"))
     for p in (sheets, score):
         p.add_argument("--tags-sheet", type=Path, default=TAGS_SHEET)
         p.add_argument("--links-sheet", type=Path, default=LINKS_SHEET)

@@ -107,9 +107,23 @@ python3 scripts/evaluate_tags_links.py score
 **Tags are too generous.** A tag needs only one anchor word, so common words trigger it:
 precision is 0.34 with one matched keyword, 0.44 with two and 0.59 with three or more. The broad
 tags do worst (evaluation-metrics 0/5, query-expansion 0/5, code-search 0/4, bm25 2/8), while
-specific ones are usually right (question-answering, resume-matching, education, rag). Requiring two
-anchor words, or a tag score of at least 2.0 (precision 0.61), is the obvious fix.
+specific ones are usually right (question-answering, resume-matching, education, rag).
 
 **Links are mostly useful, and the score is a good signal.** Precision is 0.79 for links scoring at
-least 0.20 and 0.53 below 0.15, so raising the minimum link score from 0.10 to 0.15 would drop most
-bad links (0.76 precision on the 25 links that remain).
+least 0.20 and 0.53 below 0.15.
+
+### Fixes applied
+
+| | Before | After | Change |
+| --- | --- | --- | --- |
+| Tags shown in the app | 0.43 (68) | **0.52** (33) | show a tag only with two anchor words, or one plus the author's hashtag (score at least 1.5) |
+| Links shown in the app | 0.68 (40) | **0.76** (25) | hide links scoring under 0.15 |
+
+Ranking still uses every tag above 0.1: the search table above is unchanged, because those extra
+tags are what lift nDCG@10 on queries worded differently from the proposals (with only the stricter
+tags, BM25F+C+RM3 falls from 0.851 to 0.819). Tags are filtered only where people read them: result
+chips, the tag filter and Similar proposals. After the fix, 391 of 590 proposals show at least one
+tag (1.9 on average, down from 3.6), and 178 proposals show at least one link.
+
+Both thresholds were chosen on these same judged rows, so the "after" numbers are optimistic; a
+fresh sample would confirm them. Run `python3 scripts/evaluate_tags_links.py score` to reproduce.

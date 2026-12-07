@@ -40,7 +40,8 @@ def main() -> None:
     parser.add_argument("--proposal-output",
                         default=str(REPO_ROOT / "data/processed/proposal_related_resources.jsonl"))
     parser.add_argument("--top-k", type=int, default=5, help="Proposals linked per resource")
-    parser.add_argument("--min-score", type=float, default=0.1, help="Minimum cosine similarity")
+    parser.add_argument("--min-score", type=float, default=0.15,
+                        help="Minimum cosine similarity (0.15: see the link judgments in docs/evaluation.md)")
     parser.add_argument("--max-citing", type=int, default=5,
                         help="Ignore URLs cited by more proposals than this (template placeholders)")
     parser.add_argument("--allow-context-only", action="store_true",

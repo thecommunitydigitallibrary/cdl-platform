@@ -15,6 +15,11 @@ from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional
 import ast
 
 MIN_TAG_SCORE = 0.1          # tags scoring below this are the LDA model's near-zero filler
+# Tags shown to users (result chips, filters, similar proposals) need more evidence: two anchor
+# words, or one plus the author's own hashtag. In the tag judgments (docs/evaluation.md) this raises
+# precision from 0.43 to 0.52. Ranking keeps every tag above MIN_TAG_SCORE, because the extra recall
+# is what lifts nDCG@10 for queries worded differently from the proposals.
+DISPLAY_TAG_SCORE = 1.5
 RARE_ANCHOR_RATIO = 0.05     # an anchor in at most 5% of proposals is distinctive on its own
 TAXONOMY_SOURCE = Path(__file__).resolve().parents[1] / "lda" / "tagger.py"
 
@@ -46,6 +51,11 @@ def record_concepts(record: Mapping, min_score: float = MIN_TAG_SCORE) -> List[s
     if details:
         return [d["tag"] for d in details if d.get("score", 0) >= min_score]
     return list(record.get("inferred_concept_tags") or [])
+
+
+def display_concepts(record: Mapping) -> List[str]:
+    """The tags shown to users: only those with enough evidence (see DISPLAY_TAG_SCORE)."""
+    return record_concepts(record, DISPLAY_TAG_SCORE)
 
 
 def _stem(word: str) -> str:
