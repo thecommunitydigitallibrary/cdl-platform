@@ -23,6 +23,10 @@ export const AUTOCOMPLETE_ENDPOINT = "search/autocomplete"
 export const EXPORT_ENDPOINT = "search/export"
 export const SUMMARIZE_ENDPOINT = "search/summarize"
 
+export const CONCEPT_SEARCH_ENDPOINT = "concept-match/search"
+export const CONCEPT_SIMILAR_ENDPOINT = "concept-match/similar"
+export const CONCEPT_TAGS_ENDPOINT = "concept-match/tags"
+
 export const RECOMMEND_COMMUNITIES_ENDPOINT = "communities/recommend"
 export const COMMUNITY_HISTORY_ENDPOINT = "communities/history"
 export const COMMUNITIES_ENDPOINT = "communities"

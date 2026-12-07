@@ -795,6 +795,27 @@ def search_submissions(user_id, requested_communities, query="", own_submissions
     return number_of_hits, hits
 
 
+def _concept_index():
+    """Concept Match's index, for adding concept tags and related resources to exports (None if unavailable)."""
+    try:
+        from app.ir.concept_search import get_concept_search
+        return get_concept_search()
+    except Exception as e:
+        print("Export without concept tags:", e)
+        return None
+
+
+def _add_concepts(result, submission, concept_index):
+    """CS410 concept tags and related resources for one exported submission, when it has them."""
+    from app.ir.concepts import display_concepts
+    record = concept_index.records.get(result["submission_id"]) if concept_index is not None else None
+    if record is not None:
+        result["concept_tags"] = display_concepts(record)
+        result["related_resources"] = concept_index.resources.get(result["submission_id"], [])[:3]
+    elif submission.get("concept_tags") is not None:
+        result["concept_tags"] = list(submission["concept_tags"])
+
+
 def export_helper(user_id, search_id):
     """Helper function to export search results. Note that the entire submission is included, not just the matching search text.
 
@@ -891,10 +912,12 @@ def export_helper(user_id, search_id):
     for sub in submissions:
         id_result_map[str(sub['_id'])] = sub
 
+    concept_index = _concept_index()
     for result in all_results:
         # Get the sub/web return from MongoDB
         curr = id_result_map[result["submission_id"]]
         result["description"] = curr['highlighted_text']
+        _add_concepts(result, curr, concept_index)
 
 
     return {

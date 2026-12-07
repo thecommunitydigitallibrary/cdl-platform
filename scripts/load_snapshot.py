@@ -12,6 +12,8 @@ Two steps, both optional:
 Usage:
   python3 scripts/load_snapshot.py --pull          # pull CS410 from textdata.org, then load locally
   python3 scripts/load_snapshot.py                 # just (re)load data/cs410_snapshot.json
+                                                   # (only submissions the local community is missing)
+  python3 scripts/load_snapshot.py --prune         # ...and remove local ones no longer in the snapshot
 
 Local data is wiped whenever the Docker containers restart, so re-run this after each restart.
 Standard library only, no pip install needed.
@@ -139,7 +141,38 @@ def community_count(base, token, cid):
     return int(resp.get("total_num_results", 0) or 0)
 
 
-def load(base, in_file, community_name, force, batch_size=25):
+def _key(title, description):
+    return (" ".join((title or "").split())[:1000].lower(), " ".join((description or "").split()).lower())
+
+
+def existing_rows(base, token, cid):
+    """{(title, description): [submission ids]} for every submission already in the local community."""
+    status, resp = call(base, "GET", "search/website", token, params={
+        "query": "", "community": cid, "source": "website_community_page", "own_submissions": "False"})
+    if status != 200 or not resp.get("search_id"):
+        return {}
+    status, resp = call(base, "GET", "search/export", token, params={"search_id": resp["search_id"]})
+    rows = {}
+    for r in (resp.get("data", []) if status == 200 else []):
+        key = _key(r.get("title") or r.get("explanation"), r.get("description") or r.get("highlighted_text"))
+        rows.setdefault(key, []).append(r.get("submission_id") or r.get("id"))
+    return rows
+
+
+def prune(base, token, cid, items):
+    """Remove local submissions that are not in the snapshot (older versions, duplicates)."""
+    wanted = {_key(it["title"], it["description"]) for it in items}
+    stale = []
+    for key, ids in existing_rows(base, token, cid).items():
+        stale.extend(ids if key not in wanted else ids[1:])   # keep one copy of each snapshot proposal
+    for sid in stale:
+        status, resp = call(base, "DELETE", "submission/" + sid, token)
+        if status != 200:
+            print(f"    could not remove {sid}: {resp.get('message')}")
+    print(f"  removed {len(stale)} local submissions that are not in the snapshot")
+
+
+def load(base, in_file, community_name, force, batch_size=25, prune_stale=False):
     if not os.path.exists(in_file):
         sys.exit(f"{in_file} not found. Run with --pull first.")
     with open(in_file, encoding="utf-8") as f:
@@ -150,10 +183,17 @@ def load(base, in_file, community_name, force, batch_size=25):
     cid, created = ensure_community(base, token, community_name)
     print(f"  community '{community_name}' = {cid}{' (created)' if created else ''}")
 
-    existing = 0 if created else community_count(base, token, cid)
-    if existing and not force:
-        print(f"  community already has {existing} submissions; skipping (use --force to add anyway)")
-        return token, cid
+    if not created and not force:
+        have = existing_rows(base, token, cid)
+        new_items = [it for it in items if _key(it["title"], it["description"]) not in have]
+        print(f"  community already has {len(have)} submissions; adding the {len(new_items)} that are missing")
+        all_items, items = items, new_items
+        if not items:
+            if prune_stale:
+                prune(base, token, cid, all_items)
+            return token, cid
+    else:
+        all_items = items
 
     ok, failed = 0, 0
     for i in range(0, len(items), batch_size):
@@ -169,6 +209,8 @@ def load(base, in_file, community_name, force, batch_size=25):
                     print(f"    failed: {chunk[int(k.split()[1])]['title'][:60]!r}: {v.get('message')}")
         print(f"  {min(i + batch_size, len(items))}/{len(items)} sent")
     print(f"Done: {ok} loaded, {failed} failed")
+    if prune_stale:
+        prune(base, token, cid, all_items)
     return token, cid
 
 
@@ -180,12 +222,14 @@ def main():
     p.add_argument("--base", default="http://localhost:8080", help="local TextData URL")
     p.add_argument("--file", default="data/cs410_snapshot.json")
     p.add_argument("--community", default="CS410 Fall 2026 (local)", help="local community name")
-    p.add_argument("--force", action="store_true", help="upload even if the local community already has data")
+    p.add_argument("--force", action="store_true", help="upload everything, even submissions the local community already has")
+    p.add_argument("--prune", action="store_true",
+                   help="also remove local submissions that are not in the snapshot (e.g. older versions of edited proposals)")
     a = p.parse_args()
 
     if a.pull:
         pull(a.remote, a.remote_community, a.file)
-    token, cid = load(a.base, a.file, a.community, a.force)
+    token, cid = load(a.base, a.file, a.community, a.force, prune_stale=a.prune)
     n = community_count(a.base, token, cid)
     print(f"Check: local community now returns {n} submissions. Log in at {a.base} as '{LOCAL_USER}' / '{LOCAL_PASSWORD}'.")
 

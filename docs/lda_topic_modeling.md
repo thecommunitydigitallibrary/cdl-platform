@@ -24,6 +24,29 @@ Tests candidate topic counts to find the best number of topics using coherence s
 python3 scripts/train_lda.py --evaluate-k --k-candidates 5,7,10,14,18
 ```
 
+#### Choosing K: results
+
+Coherence for each K, averaged over 10 random seeds (the 588 proposals with text, 80 Gibbs iterations, 25 burn-in;
+`python3 scripts/coherence_by_k.py` reproduces it without retraining the final model):
+
+| K | C_NPMI (mean ± sd) | C_UMass | Best NPMI in # of 10 seeds |
+| ---: | ---: | ---: | ---: |
+| 5 | 0.004 ± 0.015 | -1.92 | 2 |
+| 8 | 0.001 ± 0.015 | -2.11 | 2 |
+| **10** | -0.003 ± 0.032 | -2.32 | **3** |
+| 12 | -0.003 ± 0.012 | -2.32 | 0 |
+| 15 | -0.003 ± 0.020 | -2.47 | 3 |
+| 20 | -0.015 ± 0.017 | -2.83 | 0 |
+
+Coherence does not separate K = 5 to 15: every mean NPMI is within about 0.005 of zero, well
+inside the seed-to-seed spread, and a different K wins depending on the seed. K = 20 is clearly
+worse. We kept **K = 10**: it is tied for the most seed wins and gives 22 concepts enough topics to
+align with.
+
+The near-zero NPMI matches what we saw in the tags. The proposals share one submission template,
+so template words dominate every topic, and the topic signal adds at most 0.03 to a tag's score
+(`docs/evaluation.md`). The keyword anchors, not the topics, decide the tags.
+
 ### Step 4: Train LDA Model and Tag Proposals
 Trains the final model on preprocessed proposals and outputs the tagged dataset with inferred concept tags.
 ```bash
