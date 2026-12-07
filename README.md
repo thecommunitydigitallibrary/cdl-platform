@@ -1,7 +1,8 @@
 # CS410 Concept Match (Fall 2026 course project)
 
 Searching the CS410 project proposals on TextData is hard when you don't know the exact words
-someone used. We added a **Concept Match** page to TextData that searches all 590 proposals with
+someone used. We added a **Concept Match** page to TextData that searches all 569 CS410 projects
+(590 submissions, with progress reports merged into their proposals) with
 field-weighted BM25, maps queries to CS410 concepts (so *Rocchio* finds proposals tagged
 *relevance feedback*), can expand queries with RM3, and links each proposal to related resources
 and similar proposals. It reads proposals live from TextData's database, so new submissions are
@@ -18,8 +19,9 @@ searchable within a minute.
 5. **Evaluate** against a BM25 baseline with P@K, MAP and nDCG on 12 labeled queries ([evaluation](docs/evaluation.md)).
 
 The full system (BM25F + concepts + RM3, with light stemming) beats plain BM25 on every metric:
-nDCG@10 goes from 0.77 to 0.85 and MAP from 0.79 to 0.89. The biggest gains come from queries that describe a concept in
-other words.
+nDCG@10 goes from 0.77 to 0.86 and MAP from 0.78 to 0.88. It also beats TextData's own search bar
+on all 12 queries (nDCG@10 0.74 to 0.86). The biggest gains come from queries that describe a
+concept in other words.
 
 ## Run it locally
 
@@ -54,8 +56,12 @@ python3 scripts/bm25f_search.py "Rocchio query reformulation" --concepts --rm3
 
 ## Tests
 
+Run from the repository root (some tests import `scripts/`):
+
 ```bash
-cd backend && python -m pytest tests/test_ir.py tests/test_resources.py tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py tests/test_live_corpus.py
+python -m pytest backend/tests/test_ir.py backend/tests/test_resources.py backend/tests/test_bm25f.py \
+    backend/tests/test_concepts.py backend/tests/test_concept_search.py backend/tests/test_live_corpus.py \
+    backend/tests/test_projects.py backend/tests/test_data_pipeline.py
 ```
 
 ---
