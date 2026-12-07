@@ -243,8 +243,9 @@ class CS410ConceptTagger:
         doc_topic_dist: Optional[List[float]] = None,
         existing_tags: Optional[List[str]] = None,
         top_k: int = 5,
+        min_score: float = 0.1,
     ) -> List[Dict[str, Any]]:
-        """Infer top-k concept tags for a given token list."""
+        """Infer top-k concept tags for a given token list above min_score."""
         if doc_topic_dist is None:
             doc_topic_dist = self.model.infer_topics(tokens)
 
@@ -282,14 +283,20 @@ class CS410ConceptTagger:
             }
 
         ranked = sorted(concept_scores.values(), key=lambda x: x["score"], reverse=True)
-        return ranked[:top_k]
+        filtered = [item for item in ranked if item["score"] >= min_score]
+        return filtered[:top_k]
 
-    def tag_proposal_record(self, record: dict, top_k: int = 5) -> dict:
+    def tag_proposal_record(self, record: dict, top_k: int = 5, min_score: float = 0.1) -> dict:
         """Enrich a proposal record with inferred concept tags."""
         tokens = record.get("tokens", [])
         existing_tags = record.get("hashtags", [])
 
-        inferred = self.infer_tags(tokens=tokens, existing_tags=existing_tags, top_k=top_k)
+        inferred = self.infer_tags(
+            tokens=tokens,
+            existing_tags=existing_tags,
+            top_k=top_k,
+            min_score=min_score,
+        )
 
         enriched = dict(record)
         enriched["inferred_concept_tags"] = [item["tag"] for item in inferred]
