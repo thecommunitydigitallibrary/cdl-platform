@@ -15,7 +15,7 @@ import hashlib
 import os
 import re
 
-from app.ir.concepts import load_taxonomy
+from app.ir.concepts import DISPLAY_TAG_SCORE, load_taxonomy
 from app.ir.tokenizer import tokenize
 
 # "CS410 Fall 2026" on textdata.org, and the name scripts/load_snapshot.py gives the local copy.
@@ -125,7 +125,7 @@ def fetch_submissions(db, community_id: str) -> List[dict]:
                                "as": "kv", "in": "$$kv.v"}},
             "initialValue": [],
             "in": {"$concatArrays": ["$$value", {"$cond": [{"$isArray": "$$this"}, "$$this", ["$$this"]]}]}}}]}}},
-        {"$project": {"explanation": 1, "highlighted_text": 1, "source_url": 1, "time": 1}},
+        {"$project": {"explanation": 1, "highlighted_text": 1, "source_url": 1, "time": 1, "concept_tag_details": 1}},
     ]
     return list(db.logs.aggregate(pipeline))
 
@@ -179,6 +179,8 @@ def build_records(docs: Iterable[Mapping], enrichment: OfflineEnrichment,
         hit = enrichment.lookup(record)
         if hit and hit[0]:
             record["tag_details"], record["tag_source"] = hit[0], "lda"
+        elif doc.get("concept_tag_details") is not None:      # tagged when it was submitted
+            record["tag_details"], record["tag_source"] = list(doc["concept_tag_details"]), "keywords"
         else:
             tokens = tokenize(record["title"] + " " + record["description_clean"], stopwords)
             record["tag_details"], record["tag_source"] = keyword_tag_details(tokens, record["hashtags"]), "keywords"
@@ -186,6 +188,30 @@ def build_records(docs: Iterable[Mapping], enrichment: OfflineEnrichment,
             resources[record["submission_id"]] = hit[1]
         records[record["submission_id"]] = record
     return records, resources
+
+
+def _shared_to(communities, community_id: str) -> bool:
+    """True if a submission's ``communities`` ({user id: [community ids]}, or one id) include community_id."""
+    if isinstance(communities, Mapping):
+        return any(str(c) == community_id for ids in communities.values() for c in (ids or []))
+    return communities is not None and str(communities) == community_id
+
+
+def tag_submission(db, submission_id, title: str, description: str, communities, stopwords=()) -> Optional[List[str]]:
+    """Tag a CS410 submission when it is created or edited, and store the tags on it.
+
+    Saves ``concept_tag_details`` (every scored concept) and ``concept_tags`` (the ones shown to
+    users) on the ``logs`` document. Submissions to other communities are left alone (None).
+    """
+    community_id = resolve_community_id(db)
+    if community_id is None or not _shared_to(communities, community_id):
+        return None
+    record = submission_to_record({"_id": submission_id, "explanation": title, "highlighted_text": description})
+    tokens = tokenize(record["title"] + " " + record["description_clean"], stopwords)
+    details = keyword_tag_details(tokens, record["hashtags"])
+    shown = [d["tag"] for d in details if d["score"] >= DISPLAY_TAG_SCORE]
+    db.logs.update_one({"_id": submission_id}, {"$set": {"concept_tag_details": details, "concept_tags": shown}})
+    return shown
 
 
 def fingerprint(docs: Iterable[Mapping]) -> str:
@@ -196,5 +222,5 @@ def fingerprint(docs: Iterable[Mapping]) -> str:
     return h.hexdigest()
 
 
-__all__ = ["OfflineEnrichment", "build_records", "fetch_submissions", "fingerprint",
+__all__ = ["OfflineEnrichment", "build_records", "fetch_submissions", "fingerprint", "tag_submission",
            "keyword_tag_details", "resolve_community_id", "submission_to_record"]

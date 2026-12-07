@@ -1,6 +1,7 @@
 # Concept Match in the TextData app
 
-The **Concept Match** page (`/concept-match`, linked in the header) searches the CS410 proposals
+The **Concept Match** page (`/concept-match`, linked in the header, and reachable from the
+"Search CS410 Proposals by Concept" box on the homepage) searches the CS410 proposals
 with the team's IR pipeline and shows, for each result:
 
 - the **field-weighted BM25 (BM25F)** score and which fields the query matched (title, hashtag, concept tag, description)
@@ -82,6 +83,15 @@ deleted, so new proposals are searchable within a minute without re-running the 
   `CONCEPT_MATCH_SOURCE=files`, it uses the files in `data/processed` as before. The evaluation
   always uses the files, so its numbers stay reproducible.
 - `CONCEPT_MATCH_REFRESH_SECONDS` changes the 30-second check.
+
+## Tags on submit, and in the export
+
+When someone submits or edits a proposal in the CS410 community, the API tags it right away
+(`tag_submission` in `live_corpus.py`) and stores `concept_tag_details` (every scored concept) and
+`concept_tags` (the ones shown) on the submission. Submissions to other communities are not tagged.
+
+TextData's JSON export (`GET /api/search/export`) now adds `concept_tags` and up to three
+`related_resources` to each CS410 submission in the results.
 
 ## API
 

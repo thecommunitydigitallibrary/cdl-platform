@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import Head from "next/head";
+import { useRouter } from "next/router";
 import jsCookie from "js-cookie";
 import {
   Box, Button, Card, CardContent, Chip, CircularProgress, FormControlLabel,
@@ -109,6 +110,17 @@ export default function ConceptMatch() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const router = useRouter();
+  // Arriving from the homepage box (/concept-match?query=...): run that search.
+  useEffect(() => {
+    if (!router.isReady) return;
+    const q = typeof router.query.query === "string" ? router.query.query : "";
+    if (q) {
+      setQuery(q);
+      runSearch(q);
+    }
+  }, [router.isReady]);
 
   useEffect(() => {
     getJSON(CONCEPT_TAGS_ENDPOINT, {})
