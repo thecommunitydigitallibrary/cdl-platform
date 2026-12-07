@@ -36,7 +36,8 @@ Fill in `relevance` for each row:
 - **0** not relevant: it only mentions the words, or is about something else
 
 Judge the proposal, not the ranking; you don't see which system returned it. Paul labeled all
-12 queries (162 pairs: 50 zeros, 41 ones, 71 twos), with a one-line reason per row in the
+12 queries (175 pairs: 53 zeros, 44 ones, 78 twos; 13 of them were added when the stemmed
+systems were evaluated), with a one-line reason per row in the
 `explanation` column.
 
 ## 4. Score
@@ -56,27 +57,35 @@ new rows, or unjudged results will count as non-relevant.
 
 | System | P@5 | P@10 | MAP | nDCG@10 |
 | --- | --- | --- | --- | --- |
-| BM25 (baseline) | 0.800 | 0.742 | 0.804 | 0.781 |
-| BM25+RM3 | 0.833 | 0.742 | 0.843 | 0.812 |
-| BM25F | 0.833 | 0.775 | 0.857 | 0.811 |
-| BM25F+C | 0.833 | 0.767 | 0.867 | 0.807 |
-| **BM25F+C+RM3** | **0.850** | **0.792** | **0.872** | **0.851** |
+| BM25 (baseline) | 0.800 | 0.742 | 0.786 | 0.767 |
+| BM25+RM3 | 0.833 | 0.742 | 0.824 | 0.797 |
+| BM25F | 0.833 | 0.775 | 0.840 | 0.798 |
+| BM25F+C | 0.833 | 0.767 | 0.851 | 0.794 |
+| BM25F+C+RM3 | 0.850 | 0.792 | 0.859 | 0.836 |
+| BM25 + stemming | 0.800 | 0.767 | 0.834 | 0.826 |
+| **BM25F+C+RM3 + stemming** (the app) | **0.850** | **0.800** | **0.886** | **0.845** |
 
-Mean over 12 queries; every top-10 result was judged (unjudged@10 = 0).
+Mean over 12 queries; every top-10 result was judged (unjudged@10 = 0). The stemmed systems brought
+13 new results into the pool, which were labeled before scoring; adding them lowered the unstemmed
+systems' MAP and nDCG slightly (there are more relevant proposals to find), so these numbers replace
+the first run's.
 
-The full system beats the baseline on every metric, but with 12 queries the gaps are modest
-(+0.07 nDCG@10). The per-query results show where it comes from:
+The full system beats the baseline on every metric (nDCG@10 0.767 to 0.845, MAP 0.786 to 0.886),
+but with 12 queries the gaps are modest. The per-query results show where it comes from:
 
 - **Indirect wording gains the most.** "Rocchio query reformulation" goes from 0.34 to 0.60 nDCG@10
   because concept matching links *Rocchio* to the relevance-feedback tag. "Retrieval augmented
-  generation with LLMs" goes from 0.54 to 0.83.
+  generation with LLMs" goes from 0.54 to 0.83 (both without stemming).
+- **Stemming helps queries whose words change form.** "Topic modeling of documents with LDA" goes
+  from 0.72 to 0.97 with stemming alone (*modeling*, *models* and *model* now match), and "query
+  expansion" from 0.74 to 0.93. It hurts "relevance feedback" in the full system (0.78 to 0.59).
+  Light stemming on its own gets plain BM25 most of the way (0.826).
 - **Easy queries are already solved.** Resumes, product reviews, legal search and financial news
   score near 1.0 with plain BM25, so there is little to gain.
-- **RM3 can drift.** On "query expansion" the full system drops from 0.74 to 0.60: expansion favors
-  generic search-engine proposals, such as a book recommender and a finance Q&A engine. Concept matching alone also hurt "recipe recommendation"
-  (0.96 to 0.80), though adding RM3 brought it back to 0.92.
+- **RM3 can drift.** On "query expansion" the unstemmed full system drops from 0.74 to 0.60: expansion
+  favors generic search-engine proposals, such as a book recommender and a finance Q&A engine.
 
-Limits: one labeler, a small query set, and the pool comes from these same five systems.
+Limits: one labeler, a small query set, and the pool comes from these same seven systems.
 
 ## 6. Concept tags and resource links
 
@@ -116,14 +125,16 @@ least 0.20 and 0.53 below 0.15.
 
 | | Before | After | Change |
 | --- | --- | --- | --- |
-| Tags shown in the app | 0.43 (68) | **0.52** (33) | show a tag only with two anchor words, or one plus the author's hashtag (score at least 1.5) |
+| Tags shown in the app | 0.43 (68) | 0.52 (33) | show a tag only with two anchor words, or one plus the author's hashtag (score at least 1.5) |
+| | | **0.59** (29) | also hide evaluation-metrics unless the title or a hashtag names it (every proposal has an evaluation plan; it was right 0 of 5 times) |
 | Links shown in the app | 0.68 (40) | **0.76** (25) | hide links scoring under 0.15 |
 
-Ranking still uses every tag above 0.1: the search table above is unchanged, because those extra
-tags are what lift nDCG@10 on queries worded differently from the proposals (with only the stricter
-tags, BM25F+C+RM3 falls from 0.851 to 0.819). Tags are filtered only where people read them: result
-chips, the tag filter and Similar proposals. After the fix, 391 of 590 proposals show at least one
-tag (1.9 on average, down from 3.6), and 178 proposals show at least one link.
+Ranking still uses every tag above 0.1, so the search table above is unaffected. Those extra tags
+are what lift nDCG@10 on queries worded differently from the proposals: with only the stricter tags,
+unstemmed BM25F+C+RM3 fell from 0.851 to 0.819 in the first run. Tags are filtered only where people read them: result
+chips, the tag filter and Similar proposals. After the fixes, 387 of 590 proposals show at least one
+tag (1.6 on average, down from 3.6), and 178 proposals show at least one link. evaluation-metrics,
+which had been the most common tag shown (186 proposals), now appears on 4.
 
 Both thresholds were chosen on these same judged rows, so the "after" numbers are optimistic; a
 fresh sample would confirm them. Run `python3 scripts/evaluate_tags_links.py score` to reproduce.

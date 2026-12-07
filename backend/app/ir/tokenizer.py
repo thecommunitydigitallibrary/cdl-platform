@@ -23,8 +23,35 @@ def load_stopwords(path: Optional[Path] = None) -> FrozenSet[str]:
     return frozenset(line.strip().lower() for line in lines if line.strip())
 
 
-def tokenize(text: str, stopwords: Iterable[str] = ()) -> List[str]:
-    """Lowercase, split into word tokens, and drop stopwords."""
+def stem(word: str) -> str:
+    """Light suffix stripping, so "queries" ~ "query", "models"/"modeling" ~ "model", "tagged" ~ "tag".
+
+    Deliberately conservative (an S-stemmer plus -ing/-ed): stems stay readable, because RM3 shows
+    its expansion terms and the page shows which words matched. Words of 4 letters or fewer and
+    hyphenated or numeric tokens are left alone.
+    """
+    if len(word) <= 4 or "-" in word or "'" in word or not word.isalpha():
+        return word
+    # 1. plurals
+    if word.endswith("ies") and len(word) > 5:
+        word = word[:-3] + "y"
+    elif word.endswith(("sses", "ches", "shes", "xes")):
+        word = word[:-2]
+    elif word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        word = word[:-1]
+    # 2. -ing / -ed
+    for suffix in ("ing", "ed"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            base = word[: -len(suffix)]
+            if base[-1] == base[-2] and base[-1] not in "lsz":
+                base = base[:-1]          # "tagged" -> "tag", "embedding" -> "embed"
+            return base
+    return word
+
+
+def tokenize(text: str, stopwords: Iterable[str] = (), stemmed: bool = False) -> List[str]:
+    """Lowercase, split into word tokens, drop stopwords, and optionally stem."""
     if not isinstance(stopwords, (set, frozenset)):
         stopwords = frozenset(stopwords)
-    return [t for t in TOKEN_RE.findall((text or "").lower()) if t not in stopwords]
+    tokens = [t for t in TOKEN_RE.findall((text or "").lower()) if t not in stopwords]
+    return [stem(t) for t in tokens] if stemmed else tokens

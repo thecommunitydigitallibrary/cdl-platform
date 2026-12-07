@@ -31,7 +31,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
-from app.ir.concepts import DISPLAY_TAG_SCORE, record_concepts  # noqa: E402
+from app.ir.concepts import display_concepts, record_concepts  # noqa: E402
 from app.ir.concept_search import MIN_LINK_SCORE  # noqa: E402
 
 PROCESSED = REPO_ROOT / "data" / "processed"
@@ -123,12 +123,11 @@ def precision(rows):
     return sum(int(r["correct"]) for r in rows) / len(rows) if rows else float("nan")
 
 
-def tag_scores(path):
-    """(doc_id, tag) -> the tagger's score, to see which judged tags the app still shows."""
+def tags_shown(path):
+    """doc_id -> the tags the app shows for it now (app.ir.concepts.display_concepts)."""
     if not Path(path).exists():
         return {}
-    return {(r["submission_id"], d["tag"]): d.get("score", 0)
-            for r in read_jsonl(path) for d in r.get("tag_details") or []}
+    return {r["submission_id"]: set(display_concepts(r)) for r in read_jsonl(path)}
 
 
 def command_score(args):
@@ -142,11 +141,11 @@ def command_score(args):
         by_tag = defaultdict(list)
         for r in labeled:
             by_tag[r["tag"]].append(r)
-        scores = tag_scores(args.tags)
-        shown = [r for r in labeled if scores.get((r["doc_id"], r["tag"]), 0) >= DISPLAY_TAG_SCORE]
-        if scores:
-            print("  shown in the app now (score >= %.1f): %.3f  (%d / %d)" % (
-                DISPLAY_TAG_SCORE, precision(shown), sum(int(r["correct"]) for r in shown), len(shown)))
+        shown_tags = tags_shown(args.tags)
+        shown = [r for r in labeled if r["tag"] in shown_tags.get(r["doc_id"], ())]
+        if shown_tags:
+            print("  shown in the app now: %.3f  (%d / %d)" % (
+                precision(shown), sum(int(r["correct"]) for r in shown), len(shown)))
         print("  %-24s %5s %9s" % ("tag", "n", "precision"))
         for tag, group in sorted(by_tag.items(), key=lambda kv: (-len(kv[1]), kv[0])):
             print("  %-24s %5d %9.2f" % (tag, len(group), precision(group)))

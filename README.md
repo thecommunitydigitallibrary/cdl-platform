@@ -17,8 +17,8 @@ searchable within a minute.
 4. **Rank** with BM25F over title, hashtags, concept tags and description, with optional concept matching and RM3 ([Concept Match](docs/concept_match_app.md), [RM3](docs/rm3_query_expansion.md)).
 5. **Evaluate** against a BM25 baseline with P@K, MAP and nDCG on 12 labeled queries ([evaluation](docs/evaluation.md)).
 
-The full system (BM25F + concepts + RM3) beats plain BM25 on every metric: nDCG@10 goes from 0.78
-to 0.85 and MAP from 0.80 to 0.87. The biggest gains come from queries that describe a concept in
+The full system (BM25F + concepts + RM3, with light stemming) beats plain BM25 on every metric:
+nDCG@10 goes from 0.77 to 0.85 and MAP from 0.79 to 0.89. The biggest gains come from queries that describe a concept in
 other words.
 
 ## Run it locally
