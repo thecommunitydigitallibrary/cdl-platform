@@ -107,3 +107,27 @@ def test_falls_back_to_files_without_a_cs410_community(monkeypatch, tmp_path):
     monkeypatch.setattr(concept_search, "_file_instance", None)
     service = concept_search.get_concept_search(empty)
     assert service.source == "files" and list(service.records) == ["a"]
+
+
+def test_new_cs410_submission_is_tagged_and_stored(db):
+    doc = _submission("Rocchio Relevance Feedback", "Pseudo relevance feedback with #relevance-feedback.", {USER: [CS410]})
+    db.logs.insert_one(doc)
+    shown = live_corpus.tag_submission(db, doc["_id"], doc["explanation"], doc["highlighted_text"], str(CS410))
+    stored = db.logs.find_one({"_id": doc["_id"]})
+    assert shown == stored["concept_tags"] and "relevance-feedback" in shown
+    assert all(d["score"] > 0 for d in stored["concept_tag_details"])
+
+
+def test_other_communities_are_not_tagged(db):
+    doc = _submission("Rocchio Relevance Feedback", "Pseudo relevance feedback.", {USER: [OTHER]})
+    db.logs.insert_one(doc)
+    assert live_corpus.tag_submission(db, doc["_id"], doc["explanation"], doc["highlighted_text"],
+                                      doc["communities"]) is None
+    assert "concept_tags" not in db.logs.find_one({"_id": doc["_id"]})
+
+
+def test_stored_tags_are_used_by_the_live_index():
+    doc = _submission("Untitled", "Nothing matching here.", {})
+    doc["concept_tag_details"] = [{"tag": "rag", "score": 2.0, "matched_keywords": ["rag", "llm"]}]
+    records, _ = live_corpus.build_records([doc], live_corpus.OfflineEnrichment())
+    assert records[str(doc["_id"])]["tag_details"][0]["tag"] == "rag"
