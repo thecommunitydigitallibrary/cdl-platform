@@ -1,0 +1,13 @@
+query_id	query
+q01	relevance feedback
+q02	Rocchio query reformulation
+q03	topic modeling of documents with LDA
+q04	matching resumes to job postings
+q05	sentiment analysis of product reviews
+q06	retrieval augmented generation with LLMs
+q07	query expansion
+q08	searching clinical and medical records
+q09	finding music from a text description
+q10	recipe recommendation from ingredients
+q11	legal document search
+q12	financial news and earnings analysis

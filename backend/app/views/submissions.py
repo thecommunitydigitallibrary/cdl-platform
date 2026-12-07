@@ -26,8 +26,20 @@ from app.models.submission_stats import SubmissionStats
 from app.models.judgment import *
 from app.models.relevance_judgements import *
 from app.views.search import get_mentions
+from app.db import get_db
+from app.ir.live_corpus import tag_submission
+from app.ir.tokenizer import load_stopwords
 
 submissions = Blueprint('submissions', __name__)
+CONCEPT_STOPWORDS = load_stopwords()
+
+
+def _tag_concepts(submission_id, title, description, communities):
+    """CS410 concept tags for a new or edited submission (see app/ir/live_corpus.py); never blocks it."""
+    try:
+        tag_submission(get_db(), submission_id, title or "", description or "", communities, CONCEPT_STOPWORDS)
+    except Exception as e:
+        print("Concept tagging skipped:", e)
 CORS(submissions)
 
 # Connect to elastic for submissions index operations
@@ -399,6 +411,9 @@ def submission(current_user, id):
 
                 deleted_index_status = elastic_manager.delete_document(id)
                 added_index_status, hashtags = elastic_manager.add_to_index(submission)
+                if {"highlighted_text", "explanation", "communities"} & set(insert_obj):
+                    _tag_concepts(submission.id, submission.explanation, submission.highlighted_text,
+                                  insert_obj.get("communities", submission.communities))
 
 
                 if "communities" in insert_obj:
@@ -736,7 +751,7 @@ def create_submission_helper(ip=None, user_id=None, user_communities=None, highl
 
 
         index_status, hashtags = elastic_manager.add_to_index(doc)
-
+        _tag_concepts(status.inserted_id, explanation, highlighted_text, community)
 
         return "Context successfully submitted and indexed.", Status.OK, status.inserted_id
 

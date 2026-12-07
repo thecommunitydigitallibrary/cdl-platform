@@ -1,3 +1,65 @@
+# CS410 Concept Match (Fall 2026 course project)
+
+Searching the CS410 project proposals on TextData is hard when you don't know the exact words
+someone used. We added a **Concept Match** page to TextData that searches all 590 proposals with
+field-weighted BM25, maps queries to CS410 concepts (so *Rocchio* finds proposals tagged
+*relevance feedback*), can expand queries with RM3, and links each proposal to related resources
+and similar proposals. It reads proposals live from TextData's database, so new submissions are
+searchable within a minute.
+
+**Team:** Albert Men (amen2), Paul Bryzek (pbryzek2), Yongsang Rhee (yrhee7), Sang Vo (sangtv2)
+
+## How it works
+
+1. **Export and clean** the proposals from a TextData snapshot ([text processing](docs/proposal_text_processing.md)).
+2. **Tag** each proposal with CS410 concepts using LDA plus a concept taxonomy ([LDA](docs/lda_topic_modeling.md)).
+3. **Link resources:** fetch the URLs proposals cite and attach each to the most similar proposals with TF-IDF ([resource linking](docs/resource_linking.md)).
+4. **Rank** with BM25F over title, hashtags, concept tags and description, with optional concept matching and RM3 ([Concept Match](docs/concept_match_app.md), [RM3](docs/rm3_query_expansion.md)).
+5. **Evaluate** against a BM25 baseline with P@K, MAP and nDCG on 12 labeled queries ([evaluation](docs/evaluation.md)).
+
+The full system (BM25F + concepts + RM3, with light stemming) beats plain BM25 on every metric:
+nDCG@10 goes from 0.77 to 0.85 and MAP from 0.79 to 0.89. The biggest gains come from queries that describe a concept in
+other words.
+
+## Run it locally
+
+You need Docker and Python 3.8+. The steps below build on the offline setup further down this page.
+
+```bash
+# 1. Start TextData (see "Setting Up the Offline Version" below for the env files)
+docker compose up -d --build
+
+# 2. Load the CS410 proposals into your local instance
+python3 scripts/load_snapshot.py --pull
+
+# 3. Build the search data
+python3 scripts/export_proposals.py
+python3 scripts/preprocess_proposals.py
+python3 scripts/train_lda.py --k 10
+python3 scripts/link_resources.py            # optional: related resources
+```
+
+4. Let the API read the data: add `volumes: [./data:/docker-flask/data:ro]` to the `api` service in
+   `docker-compose.yml`, then run `docker compose up -d --build`.
+5. Open http://localhost:8080, log in, and pick **Concept Match** from the header menu.
+
+Local data is wiped when the containers restart, so re-run step 2 after a restart. If every page
+shows "Not Found" after rebuilding only some containers, run `docker compose restart reverseproxy`.
+
+From the command line, without the app:
+
+```bash
+python3 scripts/bm25f_search.py "Rocchio query reformulation" --concepts --rm3
+```
+
+## Tests
+
+```bash
+cd backend && python -m pytest tests/test_ir.py tests/test_resources.py tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py tests/test_live_corpus.py
+```
+
+---
+
 # TextData
 TextData is an online platform to help you to discover the right information at the right place.
 
