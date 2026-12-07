@@ -7,8 +7,13 @@ Loads the offline pipeline's output once and serves three things to the website:
   - similar(submission_id): proposals that cover the same concepts as a given one
   - tags(): concept tag counts, for filtering
 
-Data files (written by scripts/export_proposals.py, preprocess_proposals.py, train_lda.py and
-link_resources.py) are read from CONCEPT_MATCH_DATA_DIR, else data/processed next to the backend.
+Where the proposals come from:
+  - Inside the running app, straight from TextData's MongoDB (app/ir/live_corpus.py): every
+    CS410 submission, re-read every CONCEPT_MATCH_REFRESH_SECONDS (default 30) and re-indexed when
+    anything was added, edited or deleted. LDA tags and linked resources from the offline pipeline
+    are reused where they exist; newer proposals are tagged by keywords and hashtags.
+  - Otherwise (tests, scripts, CONCEPT_MATCH_SOURCE=files, or no CS410 community in the database),
+    from the offline pipeline's files in CONCEPT_MATCH_DATA_DIR, else data/processed.
 """
 
 from pathlib import Path
@@ -16,9 +21,11 @@ from typing import Dict, List, Optional
 import json
 import os
 import threading
+import time
 
 from app.ir.bm25f import BM25FIndex, proposal_fields
 from app.ir.concepts import query_concepts, record_concepts
+from app.ir import live_corpus
 from app.ir.rm3 import RM3Config, rm3_search
 from app.ir.tokenizer import load_stopwords, tokenize
 
@@ -39,6 +46,21 @@ def default_data_dir() -> Path:
     return BACKEND_DIR.parent / "data" / "processed"
 
 
+def load_resources(data_dir: Path) -> Dict[str, List[dict]]:
+    links = Path(data_dir) / "proposal_related_resources.jsonl"
+    if not links.exists():
+        return {}
+    return {row["submission_id"]: row.get("related_resources") or [] for row in _read_jsonl(links)}
+
+
+def load_enrichment(data_dir: Optional[Path] = None) -> "live_corpus.OfflineEnrichment":
+    """The offline pipeline's LDA tags and resource links, if they have been generated."""
+    data_dir = Path(data_dir) if data_dir else default_data_dir()
+    tagged = data_dir / "proposals_tagged.jsonl"
+    rows = _read_jsonl(tagged) if tagged.exists() else []
+    return live_corpus.OfflineEnrichment(rows, load_resources(data_dir))
+
+
 class DataNotReady(Exception):
     """The processed files have not been generated yet."""
 
@@ -56,26 +78,29 @@ def _snippet(text: str) -> str:
 
 
 class ConceptSearch:
-    def __init__(self, data_dir: Optional[Path] = None, stopwords_path: Optional[Path] = None):
-        self.data_dir = Path(data_dir) if data_dir else default_data_dir()
-        tagged = self.data_dir / "proposals_tagged.jsonl"
-        plain = self.data_dir / "proposals_preprocessed.jsonl"
-        source = tagged if tagged.exists() else plain
-        if not source.exists():
-            raise DataNotReady(
-                "No processed proposals in %s. Run scripts/export_proposals.py, "
-                "scripts/preprocess_proposals.py and scripts/train_lda.py first." % self.data_dir)
-        self.has_tags = source == tagged
-
+    def __init__(self, data_dir: Optional[Path] = None, stopwords_path: Optional[Path] = None,
+                 records: Optional[Dict[str, dict]] = None, resources: Optional[Dict[str, List[dict]]] = None,
+                 source: str = "files"):
         self.stopwords = load_stopwords(stopwords_path)
-        self.records: Dict[str, dict] = {r["submission_id"]: r for r in _read_jsonl(source)}
+        self.source = source
+        if records is not None:
+            self.data_dir = None
+            self.has_tags = True
+            self.records = dict(records)
+            self.resources = dict(resources or {})
+        else:
+            self.data_dir = Path(data_dir) if data_dir else default_data_dir()
+            tagged = self.data_dir / "proposals_tagged.jsonl"
+            plain = self.data_dir / "proposals_preprocessed.jsonl"
+            src = tagged if tagged.exists() else plain
+            if not src.exists():
+                raise DataNotReady(
+                    "No processed proposals in %s. Run scripts/export_proposals.py, "
+                    "scripts/preprocess_proposals.py and scripts/train_lda.py first." % self.data_dir)
+            self.has_tags = src == tagged
+            self.records = {r["submission_id"]: r for r in _read_jsonl(src)}
+            self.resources = load_resources(self.data_dir)
         self.index = BM25FIndex.from_records(self.records, self.stopwords)
-
-        self.resources: Dict[str, List[dict]] = {}
-        links = self.data_dir / "proposal_related_resources.jsonl"
-        if links.exists():
-            for row in _read_jsonl(links):
-                self.resources[row["submission_id"]] = row.get("related_resources") or []
 
     def _result(self, doc_id: str, score: float, terms: List[str]) -> dict:
         record = self.records[doc_id]
@@ -149,15 +174,55 @@ class ConceptSearch:
         return [{"tag": t, "count": c} for t, c in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
-_instance: Optional[ConceptSearch] = None
+REFRESH_SECONDS = float(os.environ.get("CONCEPT_MATCH_REFRESH_SECONDS", "30"))
+
+_file_instance: Optional[ConceptSearch] = None
+_live = {"instance": None, "fingerprint": None, "checked": 0.0, "community": None, "enrichment": None}
 _lock = threading.Lock()
 
 
-def get_concept_search() -> ConceptSearch:
-    """Load the data and build the index once per process."""
-    global _instance
-    if _instance is None:
+def _live_search(db) -> Optional[ConceptSearch]:
+    """The index over the database's CS410 proposals, rebuilt when they change."""
+    now = time.monotonic()
+    if _live["instance"] is not None and now - _live["checked"] < REFRESH_SECONDS:
+        return _live["instance"]
+    with _lock:
+        if _live["instance"] is not None and time.monotonic() - _live["checked"] < REFRESH_SECONDS:
+            return _live["instance"]
+        if _live["community"] is None:
+            _live["community"] = live_corpus.resolve_community_id(db)
+        if _live["community"] is None:
+            return None
+        docs = live_corpus.fetch_submissions(db, _live["community"])
+        _live["checked"] = time.monotonic()
+        if not docs:
+            return None
+        fp = live_corpus.fingerprint(docs)
+        if fp != _live["fingerprint"]:
+            if _live["enrichment"] is None:
+                _live["enrichment"] = load_enrichment()
+            stopwords = load_stopwords()
+            records, resources = live_corpus.build_records(docs, _live["enrichment"], stopwords)
+            _live["instance"] = ConceptSearch(records=records, resources=resources, source="database")
+            _live["fingerprint"] = fp
+        return _live["instance"]
+
+
+def get_concept_search(db=None) -> ConceptSearch:
+    """Live index over TextData's database when available, else the offline pipeline's files."""
+    global _file_instance
+    if os.environ.get("CONCEPT_MATCH_SOURCE", "database") != "files":
+        try:
+            if db is None:
+                from app.db import get_db
+                db = get_db()
+            live = _live_search(db)
+            if live is not None:
+                return live
+        except Exception as e:  # database down or unreachable: keep serving the files
+            print("Concept Match: database unavailable, using offline files (%s)" % e)
+    if _file_instance is None:
         with _lock:
-            if _instance is None:
-                _instance = ConceptSearch()
-    return _instance
+            if _file_instance is None:
+                _file_instance = ConceptSearch()
+    return _file_instance

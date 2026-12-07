@@ -105,13 +105,14 @@ export default function ConceptMatch() {
   const [tag, setTag] = useState("");
   const [tags, setTags] = useState([]);
   const [total, setTotal] = useState(0);
+  const [source, setSource] = useState("");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     getJSON(CONCEPT_TAGS_ENDPOINT, {})
-      .then((d) => { setTags(d.tags.slice(0, 15)); setTotal(d.proposals); })
+      .then((d) => { setTags(d.tags.slice(0, 15)); setTotal(d.proposals); setSource(d.source || ""); })
       .catch((e) => setError(e.message));
   }, []);
 
@@ -146,6 +147,7 @@ export default function ConceptMatch() {
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Search {total ? total + " " : ""}CS410 proposals with field-weighted BM25 (title &gt; hashtags &gt; concept tags
         &gt; description), CS410 concept matching, and optional RM3 query expansion.
+        {source === "database" ? " Live from TextData: new and edited proposals appear within a minute." : ""}
       </Typography>
 
       <Stack direction="row" spacing={1} alignItems="center">

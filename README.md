@@ -4,7 +4,8 @@ Searching the CS410 project proposals on TextData is hard when you don't know th
 someone used. We added a **Concept Match** page to TextData that searches all 590 proposals with
 field-weighted BM25, maps queries to CS410 concepts (so *Rocchio* finds proposals tagged
 *relevance feedback*), can expand queries with RM3, and links each proposal to related resources
-and similar proposals.
+and similar proposals. It reads proposals live from TextData's database, so new submissions are
+searchable within a minute.
 
 **Team:** Albert Men (amen2), Paul Bryzek (pbryzek2), Yongsang Rhee (yrhee7), Sang Vo (sangtv2)
 
@@ -54,7 +55,7 @@ python3 scripts/bm25f_search.py "Rocchio query reformulation" --concepts --rm3
 ## Tests
 
 ```bash
-cd backend && python -m pytest tests/test_ir.py tests/test_resources.py tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py
+cd backend && python -m pytest tests/test_ir.py tests/test_resources.py tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py tests/test_live_corpus.py
 ```
 
 ---

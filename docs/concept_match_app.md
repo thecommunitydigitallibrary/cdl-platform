@@ -44,7 +44,7 @@ python3 scripts/bm25f_search.py "topic model" --concepts --rm3 --title-weight 4
 
 ## Running it
 
-1. Build the data (once, and after the data changes):
+1. Build the offline data once (it supplies LDA tags and resource links, and the evaluation uses it):
 
    ```bash
    python3 scripts/export_proposals.py
@@ -60,14 +60,27 @@ python3 scripts/bm25f_search.py "topic model" --concepts --rm3 --title-weight 4
        - ./data:/docker-flask/data:ro
    ```
 
-   Outside Docker, the API reads `data/processed` at the repo root. `CONCEPT_MATCH_DATA_DIR`
-   overrides the location.
-
 3. Rebuild and start: `docker compose up -d --build api website`, then log in and open
    **Concept Match** in the header.
 
-The index is built once per API process (about 0.1 s for 590 proposals). Restart the `api`
-container after regenerating the data.
+## Live data
+
+Inside the app, Concept Match reads the CS410 proposals straight from TextData's MongoDB
+(`backend/app/ir/live_corpus.py`), not from the snapshot files. Every 30 seconds it re-reads the
+community's submissions and rebuilds the index (about 0.1 s) if anything was added, edited or
+deleted, so new proposals are searchable within a minute without re-running the pipeline.
+
+- **Community:** `CONCEPT_MATCH_COMMUNITY_ID` if set, else textdata.org's CS410 community, else the
+  local copy that `scripts/load_snapshot.py` creates ("CS410 Fall 2026 (local)").
+- **Concept tags:** proposals the offline LDA pipeline already tagged keep those tags (matched by
+  id, or by title and description when a local copy has different ids). Newer proposals are tagged
+  with the tagger's keyword and hashtag signals; the LDA topic term adds at most about 0.03 to a
+  tag's score, so the tags come out the same. Re-run the pipeline occasionally to refresh LDA tags
+  and resource links.
+- **Fallback:** with no CS410 community in the database, the database unreachable, or
+  `CONCEPT_MATCH_SOURCE=files`, it uses the files in `data/processed` as before. The evaluation
+  always uses the files, so its numbers stay reproducible.
+- `CONCEPT_MATCH_REFRESH_SECONDS` changes the 30-second check.
 
 ## API
 
@@ -89,5 +102,5 @@ See `docs/evaluation.md` for comparing BM25, BM25F and concept matching with P@K
 ## Tests
 
 ```bash
-cd backend && python -m pytest tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py
+cd backend && python -m pytest tests/test_bm25f.py tests/test_concepts.py tests/test_concept_search.py tests/test_live_corpus.py
 ```
