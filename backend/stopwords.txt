@@ -1306,3 +1306,8 @@ presentation
 video
 url
 textdata
+review
+tech
+fa2026
+pitch
+report
