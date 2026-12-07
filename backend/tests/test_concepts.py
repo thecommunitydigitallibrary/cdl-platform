@@ -70,3 +70,12 @@ def test_tags_field_finds_a_proposal_that_never_uses_the_query_words():
     assert "prf" in with_tags and "prf" not in plain
     assert with_tags["rocchio"] > with_tags["prf"]
     assert "music" not in with_tags
+
+
+def test_evaluation_metrics_needs_the_title_or_a_hashtag():
+    from app.ir.concepts import display_concepts
+    details = [{"tag": "evaluation-metrics", "score": 3.0}, {"tag": "rag", "score": 2.0}]
+    body_only = {"title": "Course Q&A Assistant", "hashtags": [], "tag_details": details}
+    titled = {"title": "Comparing nDCG and MRR for Ranking", "hashtags": [], "tag_details": details}
+    assert display_concepts(body_only) == ["rag"]
+    assert display_concepts(titled) == ["evaluation-metrics", "rag"]

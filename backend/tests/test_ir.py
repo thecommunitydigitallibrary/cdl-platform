@@ -178,3 +178,12 @@ def test_ndcg_at_k():
     ideal = 2 / math.log2(2) + 1 / math.log2(3) + 1 / math.log2(4)
     assert ndcg_at_k(["b", "a", "c"], JUDGMENTS, 3) == pytest.approx(dcg / ideal)
     assert ndcg_at_k(["a"], {"a": 0}, 3) == 0.0
+
+
+def test_light_stemmer():
+    from app.ir.tokenizer import stem, tokenize
+    assert [stem(w) for w in ["queries", "models", "modeling", "tagged", "embeddings", "classes"]] == \
+        ["query", "model", "model", "tag", "embed", "class"]
+    assert [stem(w) for w in ["news", "analysis", "business", "bm25", "re-rank"]] == \
+        ["news", "analysis", "business", "bm25", "re-rank"]
+    assert tokenize("Ranking Queries", stemmed=True) == ["rank", "query"]

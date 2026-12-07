@@ -37,11 +37,12 @@ sys.path.insert(0, str(REPO_ROOT / "backend"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from app.ir import BM25FIndex, BM25Index, load_corpus, load_stopwords, query_concepts, rm3_search, tokenize  # noqa: E402
+from app.ir.tokenizer import stem  # noqa: E402
 from app.ir.concept_search import TEMPLATE_TERMS  # noqa: E402
 from app.ir.metrics import average_precision, ndcg_at_k, precision_at_k  # noqa: E402
 from rm3_search import add_rm3_arguments, config_from_args  # noqa: E402
 
-SYSTEMS = ["BM25", "BM25+RM3", "BM25F", "BM25F+C", "BM25F+C+RM3"]
+SYSTEMS = ["BM25", "BM25+RM3", "BM25F", "BM25F+C", "BM25F+C+RM3", "BM25 stem", "BM25F+C+RM3 stem"]
 SNIPPET_CHARS = 200
 
 
@@ -82,6 +83,9 @@ class Systems:
         self.bm25 = BM25Index(docs)
         self.bm25f = BM25FIndex.from_records(records, stopwords, weights={"tags": 0.0})
         self.bm25f_c = BM25FIndex.from_records(records, stopwords)
+        # The same baseline and full system with light stemming (app/ir/tokenizer.stem).
+        self.bm25_s = BM25Index({d: [stem(t) for t in tokens] for d, tokens in docs.items()})
+        self.bm25f_c_s = BM25FIndex.from_records(records, stopwords, stemmed=True)
         self.config = config
         # Template hashtags (fa2026, techreview, ...) are indexed in BM25F; keep them out of expansions.
         self.config_f = dataclasses.replace(config, exclude_terms=config.exclude_terms | TEMPLATE_TERMS)
@@ -94,6 +98,7 @@ class Systems:
         """Full rankings (doc ids, best first) for each system."""
         terms = tokenize(query, self.stopwords)
         with_concepts = terms + self.concepts(terms)
+        stemmed = [stem(t) for t in terms]
         ids = lambda ranked: [doc_id for doc_id, _ in ranked]  # noqa: E731
         return {
             "BM25": ids(self.bm25.search(terms, None)),
@@ -101,6 +106,9 @@ class Systems:
             "BM25F": ids(self.bm25f.search(terms, None)),
             "BM25F+C": ids(self.bm25f_c.search(with_concepts, None)),
             "BM25F+C+RM3": ids(rm3_search(self.bm25f_c, with_concepts, None, self.config_f).results),
+            "BM25 stem": ids(self.bm25_s.search(stemmed, None)),
+            "BM25F+C+RM3 stem": ids(rm3_search(self.bm25f_c_s, stemmed + self.concepts(terms), None,
+                                               self.config_f).results),
         }
 
 
@@ -110,10 +118,15 @@ def snippet(record):
 
 
 def command_pool(args, systems, records):
+    judged = set()
+    if args.new_only:
+        with Path(args.new_only).open(encoding="utf-8") as handle:
+            judged = {(r["query_id"], r["doc_id"]) for r in csv.DictReader(handle, delimiter="\t")}
     rows = []
     for query in read_tsv(args.queries):
         runs = systems.run(query["query"])
-        pooled = sorted({doc_id for ranking in runs.values() for doc_id in ranking[: args.depth]})
+        pooled = sorted({doc_id for ranking in runs.values() for doc_id in ranking[: args.depth]
+                         if (query["query_id"], doc_id) not in judged})
         rows.extend((query["query_id"], doc_id, "", query["query"], records[doc_id].get("title", ""),
                      snippet(records[doc_id]), records[doc_id].get("submission_url", ""))
                     for doc_id in pooled)
@@ -175,6 +188,8 @@ def main() -> None:
     pool.add_argument("--output", required=True)
     pool.add_argument("--depth", type=int, default=10, help="Top results taken from each system")
     pool.add_argument("--force", action="store_true", help="Overwrite an existing output file")
+    pool.add_argument("--new-only", metavar="QRELS",
+                      help="Only write pairs that are not already in this labeled file (e.g. after adding a system)")
 
     evaluate = subparsers.add_parser("eval", help="Score every system against judgments")
     evaluate.add_argument("--queries", required=True)

@@ -32,16 +32,19 @@ DEFAULT_FIELD_WEIGHTS = {"title": 3.0, "hashtags": 2.0, "tags": 1.5, "descriptio
 DEFAULT_FIELD_B = {"title": 0.3, "hashtags": 0.3, "tags": 0.0, "description": 0.75}
 
 
-def proposal_fields(record: Mapping, stopwords: Iterable[str] = ()) -> Dict[str, List[str]]:
-    """Tokenize a proposal record into its title, hashtag, concept-tag and description fields."""
+def proposal_fields(record: Mapping, stopwords: Iterable[str] = (), stemmed: bool = False) -> Dict[str, List[str]]:
+    """Tokenize a proposal record into its title, hashtag, concept-tag and description fields.
+
+    With ``stemmed``, title, hashtag and description words are stemmed; concept tags never are.
+    """
     stopwords = frozenset(stopwords)
     # "#information-retrieval" should match a query for "information retrieval".
     hashtags = " ".join(str(tag).replace("-", " ").replace("_", " ") for tag in record.get("hashtags") or [])
     return {
-        "title": tokenize(record.get("title") or "", stopwords),
-        "hashtags": tokenize(hashtags, stopwords),
+        "title": tokenize(record.get("title") or "", stopwords, stemmed),
+        "hashtags": tokenize(hashtags, stopwords, stemmed),
         "tags": record_concepts(record),
-        "description": tokenize(record.get("description_clean") or "", stopwords),
+        "description": tokenize(record.get("description_clean") or "", stopwords, stemmed),
     }
 
 
@@ -76,10 +79,12 @@ class BM25FIndex:
         }
 
     @classmethod
-    def from_records(cls, records: Mapping[str, Mapping], stopwords: Iterable[str] = (), **kwargs) -> "BM25FIndex":
+    def from_records(cls, records: Mapping[str, Mapping], stopwords: Iterable[str] = (), stemmed: bool = False,
+                     **kwargs) -> "BM25FIndex":
         """Build an index from exported proposal records keyed by submission_id."""
         stopwords = frozenset(stopwords)
-        return cls({doc_id: proposal_fields(record, stopwords) for doc_id, record in records.items()}, **kwargs)
+        return cls({doc_id: proposal_fields(record, stopwords, stemmed) for doc_id, record in records.items()},
+                   **kwargs)
 
     # The surface RM3 relies on (same as BM25Index).
     def doc_term_counts(self, doc_id: str) -> Mapping[str, int]:

@@ -27,7 +27,7 @@ from app.ir.bm25f import BM25FIndex, proposal_fields
 from app.ir.concepts import display_concepts, query_concepts
 from app.ir import live_corpus
 from app.ir.rm3 import RM3Config, rm3_search
-from app.ir.tokenizer import load_stopwords, tokenize
+from app.ir.tokenizer import load_stopwords, stem, tokenize
 
 # Words from the TextData submission template; never useful as RM3 expansion terms.
 TEMPLATE_TERMS = frozenset({"fa2026", "techreview", "tech", "review", "pitch", "project", "proposal",
@@ -85,9 +85,12 @@ def _snippet(text: str) -> str:
 class ConceptSearch:
     def __init__(self, data_dir: Optional[Path] = None, stopwords_path: Optional[Path] = None,
                  records: Optional[Dict[str, dict]] = None, resources: Optional[Dict[str, List[dict]]] = None,
-                 source: str = "files"):
+                 source: str = "files", stemmed: Optional[bool] = None):
         self.stopwords = load_stopwords(stopwords_path)
         self.source = source
+        # Light stemming of indexed and query words, on by default (CONCEPT_MATCH_STEM=0 turns it off): it raised
+        # nDCG@10 from 0.836 to 0.845 and MAP from 0.859 to 0.886 (docs/evaluation.md).
+        self.stemmed = os.environ.get("CONCEPT_MATCH_STEM", "1") == "1" if stemmed is None else stemmed
         if records is not None:
             self.data_dir = None
             self.has_tags = True
@@ -105,7 +108,7 @@ class ConceptSearch:
             self.has_tags = src == tagged
             self.records = {r["submission_id"]: r for r in _read_jsonl(src)}
             self.resources = load_resources(self.data_dir)
-        self.index = BM25FIndex.from_records(self.records, self.stopwords)
+        self.index = BM25FIndex.from_records(self.records, self.stopwords, stemmed=self.stemmed)
 
     def _result(self, doc_id: str, score: float, terms: List[str]) -> dict:
         record = self.records[doc_id]
@@ -124,7 +127,8 @@ class ConceptSearch:
     def concepts_for(self, terms: List[str]) -> List[str]:
         """CS410 concepts a query is about, e.g. ["rocchio"] -> ["relevance-feedback"]."""
         n = self.index.num_docs or 1
-        return query_concepts(terms, doc_freq_ratio=lambda term: self.index.doc_freq(term) / n)
+        key = stem if self.stemmed else (lambda term: term)
+        return query_concepts(terms, doc_freq_ratio=lambda term: self.index.doc_freq(key(term)) / n)
 
     def search(self, query: str, k: int = 10, use_rm3: bool = False, tag: Optional[str] = None,
                use_concepts: bool = True, rm3_config: Optional[RM3Config] = None) -> dict:
@@ -132,7 +136,8 @@ class ConceptSearch:
         if not terms:
             return {"query": query, "terms": [], "concepts": [], "expansion_terms": [], "results": []}
         concepts = self.concepts_for(terms) if use_concepts else []
-        query_terms = terms + concepts       # concept tags only occur in the tags field
+        words = [stem(t) for t in terms] if self.stemmed else terms
+        query_terms = words + concepts       # concept tags only occur in the tags field
         expansion: List[dict] = []
         depth = None if tag else k
         if use_rm3:
@@ -158,7 +163,7 @@ class ConceptSearch:
         record = self.records.get(submission_id)
         if record is None:
             raise KeyError(submission_id)
-        fields = proposal_fields(record, self.stopwords)
+        fields = proposal_fields(record, self.stopwords, self.stemmed)
         query: Dict[str, float] = {}
         for term in fields["title"]:
             query[term] = query.get(term, 0.0) + 2.0

@@ -103,3 +103,13 @@ def test_weak_tags_still_help_ranking_but_are_not_shown(service):
     # "a" has rag at 1.0: below the display bar, still in the tags field the ranker searches.
     assert "rag" in service.index.doc_term_counts("a")
     assert all(t["tag"] != "rag" for t in service.tags())
+
+
+def test_stemming_matches_other_word_forms(tmp_path):
+    with (tmp_path / "proposals_tagged.jsonl").open("w") as f:
+        f.write(json.dumps({"submission_id": "x", "title": "Modeling Topics in Reviews", "hashtags": [],
+                            "description_clean": "We model topics."}) + "\n")
+    plain = ConceptSearch(tmp_path, stopwords_path=tmp_path / "none.txt", stemmed=False)
+    stemmed = ConceptSearch(tmp_path, stopwords_path=tmp_path / "none.txt", stemmed=True)
+    assert not plain.search("topic models review", use_concepts=False)["results"]
+    assert stemmed.search("topic models review", use_concepts=False)["results"][0]["matched_fields"]["title"]

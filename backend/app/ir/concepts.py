@@ -20,6 +20,11 @@ MIN_TAG_SCORE = 0.1          # tags scoring below this are the LDA model's near-
 # precision from 0.43 to 0.52. Ranking keeps every tag above MIN_TAG_SCORE, because the extra recall
 # is what lifts nDCG@10 for queries worded differently from the proposals.
 DISPLAY_TAG_SCORE = 1.5
+# Concepts nearly every proposal mentions because the course template asks for them: every CS410
+# proposal describes an evaluation plan, so "precision" or "nDCG" in the body says nothing about the
+# topic (evaluation-metrics was right 0 of 5 times in the tag judgments). These are shown only when
+# the title or the author's hashtags name them.
+TEMPLATE_CONCEPTS = frozenset({"evaluation-metrics"})
 RARE_ANCHOR_RATIO = 0.05     # an anchor in at most 5% of proposals is distinctive on its own
 TAXONOMY_SOURCE = Path(__file__).resolve().parents[1] / "lda" / "tagger.py"
 
@@ -54,8 +59,25 @@ def record_concepts(record: Mapping, min_score: float = MIN_TAG_SCORE) -> List[s
 
 
 def display_concepts(record: Mapping) -> List[str]:
-    """The tags shown to users: only those with enough evidence (see DISPLAY_TAG_SCORE)."""
-    return record_concepts(record, DISPLAY_TAG_SCORE)
+    """The tags shown to users: only those with enough evidence (DISPLAY_TAG_SCORE, TEMPLATE_CONCEPTS)."""
+    tags = record_concepts(record, DISPLAY_TAG_SCORE)
+    if not TEMPLATE_CONCEPTS.intersection(tags):
+        return tags
+    named = _named_in_title_or_hashtags(record)
+    return [t for t in tags if t not in TEMPLATE_CONCEPTS or t in named]
+
+
+def _named_in_title_or_hashtags(record: Mapping) -> FrozenSet[str]:
+    """Template concepts whose anchor words appear in the title or hashtags (not just the body)."""
+    words = set(str(record.get("title") or "").lower().replace("-", " ").split())
+    words |= {str(h).lower().lstrip("#") for h in record.get("hashtags") or []}
+    taxonomy = load_taxonomy()
+    named = set()
+    for concept in TEMPLATE_CONCEPTS:
+        anchors = set(taxonomy.get(concept, ())) | {concept, concept.replace("-", "")}
+        if words & anchors:
+            named.add(concept)
+    return frozenset(named)
 
 
 def _stem(word: str) -> str:
