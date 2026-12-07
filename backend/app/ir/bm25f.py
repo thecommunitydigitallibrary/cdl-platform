@@ -44,8 +44,33 @@ def proposal_fields(record: Mapping, stopwords: Iterable[str] = (), stemmed: boo
         "title": tokenize(record.get("title") or "", stopwords, stemmed),
         "hashtags": tokenize(hashtags, stopwords, stemmed),
         "tags": record_concepts(record),
-        "description": tokenize(record.get("description_clean") or "", stopwords, stemmed),
+        "description": tokenize(search_body(record), stopwords, stemmed),
     }
+
+
+def search_body(record: Mapping) -> str:
+    """The text BM25F indexes as the description: the proposal plus its merged progress reports.
+
+    A project record (scripts/export_proposals.py, or the live path) keeps the proposal's own
+    ``description_clean`` and lists its reports under ``progress_reports``. The report bodies go in
+    the description field, not the title, so the title is still counted once. Reports marked
+    ``text_already_in_canonical`` or ``duplicate_of`` another listed report add nothing, matching
+    ``project_text``; ``project_body`` from the exporter, when present, is used as is.
+    """
+    if record.get("project_body") is not None:
+        return str(record["project_body"])
+    description = (record.get("description_clean") or "").strip()
+    reports = record.get("progress_reports") or []
+    report_ids = {report.get("submission_id") for report in reports}
+    parts, seen = [description], {description}
+    for report in reports:
+        if report.get("text_already_in_canonical") or report.get("duplicate_of") in report_ids:
+            continue
+        body = (report.get("description_clean") or "").strip()
+        if body and body not in seen:
+            parts.append(body)
+            seen.add(body)
+    return " ".join(part for part in parts if part)
 
 
 class BM25FIndex:

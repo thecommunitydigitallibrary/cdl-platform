@@ -79,6 +79,15 @@ deleted, so new proposals are searchable within a minute without re-running the 
   with the tagger's keyword and hashtag signals; the LDA topic term adds at most about 0.03 to a
   tag's score, so the tags come out the same. Re-run the pipeline occasionally to refresh LDA tags
   and resource links.
+- **Projects, not submissions:** progress reports are folded into their proposal, and the one
+  duplicate proposal into its original, using the reviewed mapping that `scripts/export_proposals.py`
+  writes into the processed files. Reports are matched by id, or by title and description on a
+  local copy whose ids differ; the duplicate proposal is matched by id only. Live search on
+  textdata.org therefore indexes the same 569 project documents as the evaluation (570 on a local
+  copy, where the duplicate stays). A report goes into
+  its project's description field for BM25F (`search_body` in `bm25f.py`), never its title, so the
+  title still counts once. A report whose proposal isn't in the community stays a result of its own,
+  and reports submitted after the last export aren't merged until the mapping is updated.
 - **Fallback:** with no CS410 community in the database, the database unreachable, or
   `CONCEPT_MATCH_SOURCE=files`, it uses the files in `data/processed` as before. The evaluation
   always uses the files, so its numbers stay reproducible.
