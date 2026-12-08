@@ -61,7 +61,7 @@ def test_numeric_only_tokens_are_dropped_by_both_tokenizers():
 
 
 def test_shared_template_stopwords_keep_corpus_and_query_tokenizers_in_sync():
-    stopwords_path = Path(__file__).resolve().parents[1] / "stopwords.txt"
+    stopwords_path = Path(__file__).resolve().parents[1] / "concept_stopwords.txt"
     corpus_stopwords = load_corpus_stopwords(stopwords_path)
     query_stopwords = load_stopwords(stopwords_path)
     template_stopwords = {
@@ -227,3 +227,12 @@ def test_light_stemmer():
     assert [stem(w) for w in ["news", "analysis", "business", "bm25", "re-rank"]] == \
         ["news", "analysis", "business", "bm25", "re-rank"]
     assert tokenize("Ranking Queries", stemmed=True) == ["rank", "query"]
+
+
+def test_textdata_search_stopwords_are_untouched():
+    """CS410 template words stay out of the stopwords.txt that TextData's main search uses."""
+    backend = Path(__file__).resolve().parents[1]
+    textdata = set((backend / "stopwords.txt").read_text(encoding="utf-8").split())
+    concept = set((backend / "concept_stopwords.txt").read_text(encoding="utf-8").split())
+    assert textdata <= concept
+    assert not {"proposal", "review", "report", "pitch", "video"} & textdata

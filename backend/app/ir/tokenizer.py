@@ -11,7 +11,10 @@ import re
 
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-'][a-z0-9]+)*")
 
-DEFAULT_STOPWORDS_PATH = Path(__file__).resolve().parents[2] / "stopwords.txt"
+# Concept Match's own list: TextData's stopwords.txt plus CS410 template words (proposal, pitch,
+# report, ...). Kept separate because backend/elastic/manage_data.py uses stopwords.txt for every
+# community's search, where those words matter.
+DEFAULT_STOPWORDS_PATH = Path(__file__).resolve().parents[2] / "concept_stopwords.txt"
 
 
 def load_stopwords(path: Optional[Path] = None) -> FrozenSet[str]:

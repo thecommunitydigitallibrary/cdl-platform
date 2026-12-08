@@ -17,7 +17,7 @@ TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-'][a-z0-9]+)*")
 
 
 def load_stopwords(stopwords_path: Path) -> set[str]:
-    """Load a lowercase stopword set from the repo's shared stopwords file."""
+    """Load a lowercase stopword set (Concept Match's list, shared with query tokenization)."""
     stopwords: set[str] = set()
     if stopwords_path.exists():
         for line in stopwords_path.read_text(encoding="utf-8").splitlines():
@@ -123,7 +123,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--stopwords",
-        default="backend/stopwords.txt",
+        default="backend/concept_stopwords.txt",
         help="Stopword file used for token filtering",
     )
     args = parser.parse_args()
