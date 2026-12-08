@@ -21,6 +21,8 @@ function Home({ data, community_joined_data, recently_accessed_submissions, reco
   const [page, setPage] = useState(parseInt(data.current_page) + 1);
   const [latestRecommendationId, setLatestRecommendationId] = useState(data.search_id)
   const [endOfRecommendations, setEndOfRecommendations] = useState((data.search_results_page.length) < 10)
+  const [conceptQuery, setConceptQuery] = useState("");
+  const router = useRouter();
 
 
   const { setUserDataStoreProps } = useUserDataStore();
@@ -102,6 +104,33 @@ function Home({ data, community_joined_data, recently_accessed_submissions, reco
           <h1 className="mb-2 text-3xl font-bold text-gray-600">TextData</h1>
         </div>
         <Divider className="my-2" />
+
+        {/* Concept Match: search the CS410 proposals by concept */}
+        <div className="mb-4 lg:mx-60">
+          <h2 className="text-xl font-semibold mb-2">Search CS410 Proposals by Concept</h2>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = conceptQuery.trim();
+              router.push(q ? { pathname: "/concept-match", query: { query: q } } : "/concept-match");
+            }}
+          >
+            <input
+              className="flex-1 border rounded px-3 py-2"
+              value={conceptQuery}
+              onChange={(e) => setConceptQuery(e.target.value)}
+              placeholder="e.g. Rocchio, topic model, resume matching"
+              aria-label="Search CS410 proposals by concept"
+            />
+            <button type="submit" className="px-4 py-2 rounded text-white" style={{ backgroundColor: "#1976d2" }}>
+              Search
+            </button>
+          </form>
+          <p className="text-sm text-gray-500 mt-1">
+            Finds proposals by CS410 concept, not just exact words: &quot;Rocchio&quot; also finds relevance-feedback projects.
+          </p>
+        </div>
 
         {/* <div className="mb-4 flex flex-col lg:flex-row"> */}
         {/* Recently Accessed Submissions */}
