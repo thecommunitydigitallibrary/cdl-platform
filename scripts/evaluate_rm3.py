@@ -7,6 +7,9 @@ Systems compared:
     BM25F           field-weighted BM25: title > hashtags > description
     BM25F+C         BM25F with CS410 concept matching (query -> concept tags, tags as a field)
     BM25F+C+RM3     BM25F+C with RM3 query expansion
+    ... stem        BM25 and BM25F+C+RM3 again, with light stemming
+    --run FILE      any other system's saved top results, e.g. TextData's own search
+                    (scripts/textdata_search_run.py writes one)
 
 Two steps:
 
@@ -112,6 +115,50 @@ class Systems:
         }
 
 
+def project_map(records):
+    """{submission id: project id} for progress reports and duplicates the exporter merged."""
+    parent = {}
+    for project_id, record in records.items():
+        for sid in (record.get("source_submission_ids") or [])[1:]:
+            parent[sid] = project_id
+        for sid in record.get("duplicate_submission_ids") or []:
+            parent[sid] = project_id
+    return parent
+
+
+def qrels_to_projects(qrels, parent):
+    """Judgments on a merged report count for its project when the proposal itself was not judged."""
+    projects = {}
+    for query_id, judged in qrels.items():
+        grades = {doc: grade for doc, grade in judged.items() if doc not in parent}
+        for doc, grade in judged.items():
+            if doc in parent and parent[doc] not in judged:
+                grades[parent[doc]] = max(grade, grades.get(parent[doc], 0))
+        projects[query_id] = grades
+    return projects
+
+
+def read_runs(paths, parent=None):
+    """{query_id: {system: [doc ids, best first]}} from run files (query_id, system, rank, doc_id).
+
+    With ``parent`` (project_map), a merged report or duplicate counts as its project, listed once.
+    """
+    parent = parent or {}
+    runs = {}
+    for path in paths or []:
+        for row in read_tsv(path):
+            ranked = runs.setdefault(row["query_id"], {}).setdefault(row["system"], [])
+            ranked.append((int(row["rank"]), parent.get(row["doc_id"], row["doc_id"])))
+    return {q: {name: list(dict.fromkeys(d for _, d in sorted(ranked))) for name, ranked in systems.items()}
+            for q, systems in runs.items()}
+
+
+def all_runs(systems, query, extra):
+    runs = systems.run(query["query"])
+    runs.update(extra.get(query["query_id"], {}))
+    return runs
+
+
 def snippet(record):
     text = " ".join((record.get("description_clean") or "").split())
     return text if len(text) <= SNIPPET_CHARS else text[:SNIPPET_CHARS].rsplit(" ", 1)[0] + "..."
@@ -122,9 +169,12 @@ def command_pool(args, systems, records):
     if args.new_only:
         with Path(args.new_only).open(encoding="utf-8") as handle:
             judged = {(r["query_id"], r["doc_id"]) for r in csv.DictReader(handle, delimiter="\t")}
+    parent = project_map(records)
+    judged |= {(query_id, parent[doc]) for query_id, doc in judged if doc in parent}
     rows = []
+    extra = read_runs(args.run, parent)
     for query in read_tsv(args.queries):
-        runs = systems.run(query["query"])
+        runs = all_runs(systems, query, extra)
         pooled = sorted({doc_id for ranking in runs.values() for doc_id in ranking[: args.depth]
                          if (query["query_id"], doc_id) not in judged})
         rows.extend((query["query_id"], doc_id, "", query["query"], records[doc_id].get("title", ""),
@@ -144,7 +194,10 @@ def command_pool(args, systems, records):
 
 
 def command_eval(args, systems, records):
+    parent = project_map(records)
+    extra = read_runs(args.run, parent)
     qrels, unlabeled = read_qrels(args.qrels)
+    qrels = qrels_to_projects(qrels, parent)
     if unlabeled:
         print("Warning: %d rows in %s have no relevance label and were skipped." % (unlabeled, args.qrels))
     metric_names = ["P@5", "P@%d" % args.k, "MAP", "nDCG@%d" % args.k, "unjudged@%d" % args.k]
@@ -155,7 +208,7 @@ def command_eval(args, systems, records):
             print("Skipping query %s: no judgments." % query["query_id"])
             continue
         evaluated += 1
-        for system, ranking in systems.run(query["query"]).items():
+        for system, ranking in all_runs(systems, query, extra).items():
             values = [
                 precision_at_k(ranking, judgments, 5),
                 precision_at_k(ranking, judgments, args.k),
@@ -171,10 +224,10 @@ def command_eval(args, systems, records):
     if not evaluated:
         sys.exit("No queries with judgments; nothing to evaluate.")
     print("\nMean over %d queries" % evaluated)
-    print("%-12s " % "system" + "  ".join("%12s" % name for name in metric_names))
-    for system in SYSTEMS:
+    print("%-18s " % "system" + "  ".join("%12s" % name for name in metric_names))
+    for system in SYSTEMS + sorted(set(totals) - set(SYSTEMS)):
         if system in totals:
-            print("%-12s " % system + "  ".join("%12.4f" % (value / evaluated) for value in totals[system]))
+            print("%-18s " % system + "  ".join("%12.4f" % (value / evaluated) for value in totals[system]))
     print("\nunjudged@%d is the mean number of top-%d results with no label; they score as "
           "non-relevant, so a high value means that system is being under-credited." % (args.k, args.k))
 
@@ -199,6 +252,8 @@ def main() -> None:
 
     for sub in (pool, evaluate):
         add_rm3_arguments(sub)
+        sub.add_argument("--run", action="append", metavar="FILE",
+                         help="Extra system's results (query_id, system, rank, doc_id); repeatable")
         sub.add_argument("--tags", default=str(REPO_ROOT / "data/processed/proposals_tagged.jsonl"),
                          help="train_lda.py output with each proposal's concept tags")
 

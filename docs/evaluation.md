@@ -1,7 +1,7 @@
 # Evaluating search
 
 The proposal commits to comparing our search against a unigram BM25 baseline with P@K, MAP and nDCG
-on a team-labeled query set. `scripts/evaluate_rm3.py` runs five systems:
+on a team-labeled query set. `scripts/evaluate_rm3.py` runs five systems, and the last two of them again with light stemming:
 
 | System | What it is |
 | --- | --- |
@@ -36,9 +36,9 @@ Fill in `relevance` for each row:
 - **0** not relevant: it only mentions the words, or is about something else
 
 Judge the proposal, not the ranking; you don't see which system returned it. Paul labeled all
-12 queries (175 pairs: 53 zeros, 44 ones, 78 twos; 13 of them were added when the stemmed
-systems were evaluated), with a one-line reason per row in the
-`explanation` column.
+12 queries: 199 pairs (71 zeros, 48 ones, 80 twos), each with a one-line reason in the
+`explanation` column. 175 came from the first pool and the stemmed systems; the other 24 were
+results that only TextData's own search (section 7) or the merged project corpus brought up.
 
 ## 4. Score
 
@@ -50,44 +50,51 @@ python3 scripts/evaluate_rm3.py eval --queries eval/queries.tsv --qrels data/eva
 ```
 
 It prints P@5, P@10, MAP and nDCG@10 for each system, averaged over the labeled queries, plus
-`unjudged@10`. If you change a system after pooling, re-run `pool` to a new file and label only the
-new rows, or unjudged results will count as non-relevant.
+`unjudged@10`. If you change a system after pooling, re-run `pool` with `--new-only data/eval/pool.tsv`
+and label only the new rows, or unjudged results will count as non-relevant.
+
+**Projects, not submissions.** The exporter merges each progress report into its proposal and drops
+one duplicate proposal (`docs/data_schema.md`), so the corpus is 569 projects instead of 590
+submissions. Labels given to a merged report still count: they go to its project when the proposal
+itself was not judged for that query. In practice every merged report had been labeled the same as
+its proposal, so this changes nothing.
 
 ## 5. Results
 
 | System | P@5 | P@10 | MAP | nDCG@10 |
 | --- | --- | --- | --- | --- |
-| BM25 (baseline) | 0.800 | 0.742 | 0.786 | 0.767 |
-| BM25+RM3 | 0.833 | 0.742 | 0.824 | 0.797 |
-| BM25F | 0.833 | 0.775 | 0.840 | 0.798 |
-| BM25F+C | 0.833 | 0.767 | 0.851 | 0.794 |
-| BM25F+C+RM3 | 0.850 | 0.792 | 0.859 | 0.836 |
-| BM25 + stemming | 0.800 | 0.767 | 0.834 | 0.826 |
-| **BM25F+C+RM3 + stemming** (the app) | **0.850** | **0.800** | **0.886** | **0.845** |
+| BM25 (baseline) | 0.800 | 0.742 | 0.783 | 0.772 |
+| BM25+RM3 | 0.800 | 0.750 | 0.833 | 0.806 |
+| BM25F | 0.833 | 0.767 | 0.835 | 0.800 |
+| BM25F+C | 0.833 | 0.758 | 0.838 | 0.792 |
+| BM25F+C+RM3 | 0.867 | 0.792 | 0.867 | 0.853 |
+| BM25 + stemming | 0.800 | 0.758 | 0.825 | 0.813 |
+| **BM25F+C+RM3 + stemming** (the app) | **0.850** | **0.800** | **0.880** | **0.862** |
 
-Mean over 12 queries; every top-10 result was judged (unjudged@10 = 0). The stemmed systems brought
-13 new results into the pool, which were labeled before scoring; adding them lowered the unstemmed
-systems' MAP and nDCG slightly (there are more relevant proposals to find), so these numbers replace
-the first run's.
+Mean over 12 queries on the 569-project corpus; every top-10 result was judged (unjudged@10 = 0).
+Progress-report text is searched as part of its project (`search_body` in `backend/app/ir/bm25f.py`).
 
-The full system beats the baseline on every metric (nDCG@10 0.767 to 0.845, MAP 0.786 to 0.886),
+The full system beats the baseline on every metric (nDCG@10 0.772 to 0.862, MAP 0.783 to 0.880),
 but with 12 queries the gaps are modest. The per-query results show where it comes from:
 
-- **Indirect wording gains the most.** "Rocchio query reformulation" goes from 0.34 to 0.60 nDCG@10
-  because concept matching links *Rocchio* to the relevance-feedback tag. "Retrieval augmented
-  generation with LLMs" goes from 0.54 to 0.83 (both without stemming).
+- **Indirect wording gains the most.** "Rocchio query reformulation" goes from 0.34 to 0.54 nDCG@10
+  because concept matching links *Rocchio* to the relevance-feedback tag, and "retrieval augmented
+  generation with LLMs" from 0.54 to 0.84.
 - **Stemming helps queries whose words change form.** "Topic modeling of documents with LDA" goes
-  from 0.72 to 0.97 with stemming alone (*modeling*, *models* and *model* now match), and "query
-  expansion" from 0.74 to 0.93. It hurts "relevance feedback" in the full system (0.78 to 0.59).
-  Light stemming on its own gets plain BM25 most of the way (0.826).
-- **Easy queries are already solved.** Resumes, product reviews, legal search and financial news
-  score near 1.0 with plain BM25, so there is little to gain.
-- **RM3 can drift.** On "query expansion" the unstemmed full system drops from 0.74 to 0.60: expansion
-  favors generic search-engine proposals, such as a book recommender and a finance Q&A engine.
+  from 0.66 to 0.89 with stemming alone (*modeling*, *models* and *model* now match), and to 0.96 in
+  the full system. It hurts "relevance feedback" in the full system (0.90 to 0.73). Overall it adds
+  little on top of the full system (nDCG@10 0.853 to 0.862, MAP 0.867 to 0.880).
+- **Easy queries are already solved.** Resumes, product reviews, recipes and financial news score
+  0.94 or more with plain BM25, so there is little to gain.
+- **RM3 can drift.** On "query expansion" plain BM25 scores 0.90 and the unstemmed full system 0.74:
+  expansion favors generic search-engine proposals over ones that are about query expansion.
 
-Limits: one labeler, a small query set, and the pool comes from these same seven systems.
+Limits: one labeler, a small query set, and the pool comes from these seven systems plus TextData's
+search.
 
 ## 6. Concept tags and resource links
+
+Measured before progress reports were merged, on all 590 submissions.
 
 The proposal also promises manual judgments for the concept tags and the resource links.
 `scripts/evaluate_tags_links.py` samples what the app shows (a fixed random sample, seed 410):
@@ -138,3 +145,33 @@ which had been the most common tag shown (186 proposals), now appears on 4.
 
 Both thresholds were chosen on these same judged rows, so the "after" numbers are optimistic; a
 fresh sample would confirm them. Run `python3 scripts/evaluate_tags_links.py score` to reproduce.
+
+## 7. Compared with TextData's current search
+
+The table above compares our systems with a BM25 baseline we built. To compare with what TextData
+users get today, `scripts/textdata_search_run.py` runs the same 12 queries through the app's own
+search bar (OpenSearch, restricted to the CS410 community) and saves its top 10 as a run file;
+`--run` adds it to the evaluation:
+
+```bash
+python3 scripts/textdata_search_run.py
+python3 scripts/evaluate_rm3.py eval --queries eval/queries.tsv --qrels data/eval/pool.tsv \
+    --run data/eval/textdata_search_run.tsv
+```
+
+Only the top 10 is saved, so compare P@5, P@10 and nDCG@10 (MAP is cut off for this run).
+TextData lists progress reports as separate results; a report counts as its project, and a project
+listed twice counts once (6 of its 120 results were reports or duplicates).
+
+| | P@5 | P@10 | nDCG@10 |
+| --- | --- | --- | --- |
+| TextData search today | **0.867** | 0.692 | 0.743 |
+| Concept Match (BM25F+C+RM3 + stemming) | 0.850 | **0.800** | **0.862** |
+
+All results judged. TextData's search finds a strong first few results (P@5 is slightly higher),
+but Concept Match ranks better overall and is ahead on all 12 queries by nDCG@10. The biggest gaps
+are on queries worded differently from the proposals: "Rocchio query reformulation" (0.54 vs 0.20),
+"searching clinical and medical records" (0.84 vs 0.65) and "relevance feedback" (0.73 vs 0.55),
+where TextData's search ranks proposals that only share a word such as "query" or "relevance".
+The search-bar results were collected once, on the local copy of the CS410 community; rerun
+`scripts/textdata_search_run.py` to refresh them.
