@@ -20,7 +20,7 @@ def main() -> None:
     parser.add_argument("--text", default=None, help="Raw text to tag")
     parser.add_argument("--id", default=None, help="Submission ID from preprocessed corpus")
     parser.add_argument("--top-k", type=int, default=5, help="Number of tags to return")
-    parser.add_argument("--min-score", type=float, default=0.0, help="Minimum score threshold to display")
+    parser.add_argument("--min-score", type=float, default=0.1, help="Minimum score threshold to display")
     parser.add_argument("--model", default="data/processed/lda_model.bin", help="Path to trained tomotopy model")
     parser.add_argument("--corpus", default="data/processed/proposals_preprocessed.jsonl", help="Preprocessed corpus path")
 
@@ -47,22 +47,25 @@ def main() -> None:
 
         print(f"\nProposal: {found.get('title')}")
         print(f"Original Hashtags: {found.get('hashtags')}")
-        tags = tagger.infer_tags(tokens=found.get("tokens", []), existing_tags=found.get("hashtags", []), top_k=args.top_k)
+        tags = tagger.infer_tags(
+            tokens=found.get("tokens", []),
+            existing_tags=found.get("hashtags", []),
+            top_k=args.top_k,
+            min_score=args.min_score,
+        )
     else:
         text = args.text or "Rocchio"
         print(f"\nInput Text: \"{text}\"")
         tokens = TOKEN_RE.findall(text.lower())
-        tags = tagger.infer_tags(tokens=tokens, top_k=args.top_k)
+        tags = tagger.infer_tags(tokens=tokens, top_k=args.top_k, min_score=args.min_score)
 
     print(f"\n{'Rank':>4} | {'Concept Tag':<25} | {'Score':>7} | Matched Keywords")
     print("-" * 65)
-    rank = 1
-    for t in tags:
-        if t["score"] < args.min_score:
-            continue
+    if not tags:
+        print(f"  (no tags met min-score >= {args.min_score})")
+    for rank, t in enumerate(tags, 1):
         kw_str = ", ".join(t["matched_keywords"]) if t["matched_keywords"] else "(topic inferred)"
         print(f"{rank:4d} | {t['tag']:<25} | {t['score']:7.2f} | {kw_str}")
-        rank += 1
 
 
 if __name__ == "__main__":
