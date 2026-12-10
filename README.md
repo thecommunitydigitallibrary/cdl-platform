@@ -10,10 +10,12 @@ searchable within a minute.
 
 **Team:** Albert Men (amen2), Paul Bryzek (pbryzek2), Yongsang Rhee (yrhee7), Sang Vo (sangtv2)
 
+**Merge request back to TextData:** [thecommunitydigitallibrary/cdl-platform#153](https://github.com/thecommunitydigitallibrary/cdl-platform/pull/153)
+
 ## How it works
 
 1. **Export and clean** the proposals from a TextData snapshot ([text processing](docs/proposal_text_processing.md)).
-2. **Tag** each proposal with CS410 concepts using LDA plus a concept taxonomy ([LDA](docs/lda_topic_modeling.md)).
+2. **Tag** each proposal with CS410 concepts using LDA plus a concept taxonomy ([LDA](docs/lda_topic_modeling.md)). New CS410 submissions are tagged when they are saved.
 3. **Link resources:** fetch the URLs proposals cite and attach each to the most similar proposals with TF-IDF ([resource linking](docs/resource_linking.md)).
 4. **Rank** with BM25F over title, hashtags, concept tags and description, with optional concept matching and RM3 ([Concept Match](docs/concept_match_app.md), [RM3](docs/rm3_query_expansion.md)).
 5. **Evaluate** against a BM25 baseline with P@K, MAP and nDCG on 12 labeled queries ([evaluation](docs/evaluation.md)).
@@ -43,7 +45,9 @@ python3 scripts/link_resources.py            # optional: related resources
 
 4. Let the API read the data: add `volumes: [./data:/docker-flask/data:ro]` to the `api` service in
    `docker-compose.yml`, then run `docker compose up -d --build`.
-5. Open http://localhost:8080, log in, and pick **Concept Match** from the header menu.
+5. Open http://localhost:8080 and log in with the local test account that `load_snapshot.py` creates
+   (username `localtest`, password `LocalTest-8080!`; override with `LOCAL_TD_USER` and
+   `LOCAL_TD_PASSWORD`). Then pick **Concept Match** from the header menu.
 
 Local data is wiped when the containers restart, so re-run step 2 after a restart. If every page
 shows "Not Found" after rebuilding only some containers, run `docker compose restart reverseproxy`.
