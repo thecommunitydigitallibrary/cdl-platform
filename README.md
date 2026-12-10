@@ -52,6 +52,19 @@ python3 scripts/link_resources.py            # optional: related resources
 Local data is wiped when the containers restart, so re-run step 2 after a restart. If every page
 shows "Not Found" after rebuilding only some containers, run `docker compose restart reverseproxy`.
 
+### For graders: skip the textdata.org login
+
+All 590 CS410 submissions, plus the processed search data, are in a zip on Google Drive (Illinois sign-in
+required): https://drive.google.com/file/d/1cTdXzdsnQhe5WnZzQpgrRkeBRQ7wJzXt/view?usp=sharing
+
+```bash
+unzip cs410_concept_match_data.zip           # in the repo root; creates data/
+docker compose up -d --build
+python3 scripts/load_snapshot.py             # loads data/cs410_snapshot.json; no --pull, no textdata.org login
+```
+
+Then follow steps 4 and 5 above. Step 3 is not needed, because `data/processed/` is already in the zip.
+
 From the command line, without the app:
 
 ```bash

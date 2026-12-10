@@ -143,3 +143,5 @@ vicuna*
 
 # local data snapshots (scripts/load_snapshot.py)
 /data/
+# grader data zip (shared via Drive, not committed)
+cs410_concept_match_data.zip
