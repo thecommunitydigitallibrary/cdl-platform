@@ -64,6 +64,17 @@ python -m pytest backend/tests/test_ir.py backend/tests/test_resources.py backen
     backend/tests/test_projects.py backend/tests/test_data_pipeline.py
 ```
 
+## AI assistance
+
+We used Claude, Anthropic's AI assistant, during this project. The team designed the system and the
+evaluation, made all 199 relevance judgments, and reviewed and tested every change. Claude helped with:
+
+- Setting up the six-service Docker environment and understanding TextData's existing codebase
+- Debugging, and verifying the connections between the API, MongoDB, OpenSearch and the data flow
+- Writing parts of the code, mainly the consolidated-project search, the final evaluation and the comparison
+  with TextData's search, the CS410 stopword fix, and parts of RM3 and resource linking
+- Drafting the presentation slides and speaking notes
+
 ---
 
 # TextData
